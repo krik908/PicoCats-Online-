@@ -518,11 +518,7 @@
 </div>
 
 <!-- ========================================================================= -->
-<!-- ОСНОВНОЙ СИНХРОННЫЙ СКРИПТ ИГРЫ (НЕ ЗАВИСИТ ОТ СЕТИ И ВНЕШНИХ МОДУЛЕЙ)    -->
-<!-- ========================================================================= -->
-<!-- ========================================================================= -->
-<!-- ВСТАВЬТЕ СЮДА КОНФИГ FIREBASE (Project settings → Your apps → Web app)     -->
-<!-- Пока здесь PASTE_..., игра работает как раньше (мультиплеер между вкладками) -->
+<!-- КОНФИГУРАЦИЯ FIREBASE REALTIME DATABASE                                   -->
 <!-- ========================================================================= -->
 <script>
     window.PICO_FIREBASE_CONFIG = {
@@ -534,6 +530,9 @@
     };
 </script>
 
+<!-- ========================================================================= -->
+<!-- ОСНОВНОЙ СИНХРОННЫЙ СКРИПТ ИГРЫ                                           -->
+<!-- ========================================================================= -->
 <script>
 (function() {
     'use strict';
@@ -603,7 +602,7 @@
         sfxOn: true,
         sfxVol: 80,
         vibrationOn: true,
-        controlMode: 'buttons', // 'buttons' | 'joystick'
+        controlMode: 'buttons',
         controlsOpacity: 85,
         controlsScale: 100,
         playerName: 'Котик' + Math.floor(10 + Math.random() * 89),
@@ -643,7 +642,6 @@
         } catch (e) {}
     }
 
-    // Вибрация срабатывает только при нажатии кнопок меню и элементов управления
     function vibrate(ms) {
         if (settings.vibrationOn && navigator.vibrate) {
             try { navigator.vibrate(ms || 16); } catch (e) {}
@@ -720,7 +718,6 @@
             };
             tick();
         }
-        // Звуки SFX строго для игровых событий: прыжки, кнопки уровня, подбор ключа, открытие двери
         playSfx(freq, type, dur, slide, delay) {
             if (!settings.sfxOn || settings.sfxVol === 0) return;
             this.init();
@@ -933,7 +930,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // 4. СОСТОЯНИЕ ИГРЫ И ЖИВОЙ ФОН ГЛАВНОГО МЕНЮ
+    // 4. СОСТОЯНИЕ ИГРЫ И ФИЗИКА БЕЗ РАССИНХРОНА
     // -------------------------------------------------------------------------
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -948,6 +945,8 @@
     let currentLevelIdx = 0;
     let levelData = null;
     let levelCompleted = false;
+    let ropeFreezeTimer = 0;
+    let localRespawnSeq = 0;
 
     let cats = [];
     let menuCats = [];
@@ -979,7 +978,7 @@
     function createCat(id, x, y, colorIdx, label) {
         const cIdx = typeof colorIdx === 'number' ? colorIdx : id;
         return {
-            id, x, y, tx: x, ty: y, w: CAT_SIZE, h: CAT_SIZE,
+            id, x, y, prevX: x, prevY: y, tx: x, ty: y, w: CAT_SIZE, h: CAT_SIZE,
             vx: 0, vy: 0, color: CAT_COLORS[cIdx % 8].hex,
             label: label || String(id + 1),
             facing: 1, onGround: false, coyote: 0, jumpBuf: 0, jumpHeld: false,
@@ -987,6 +986,48 @@
             bracingDir: 0, blink: 90 + Math.random() * 180,
             aiDir: Math.random() < 0.5 ? -1 : 1, aiTimer: 30 + Math.random() * 90
         };
+    }
+
+    // Проверка: опирается ли котик (через цепочку стоящих друг на друге котиков) на твёрдую землю.
+    // Запрещает бесконечный подъём при одновременных прыжках друг у друга на голове в воздухе.
+    function isChainGrounded(cat, visited) {
+        if (!cat || !cat.onGround) return false;
+        if (!cat.standingOn) return true;
+        const seen = visited || new Set();
+        if (seen.has(cat.id)) return false;
+        seen.add(cat.id);
+        return isChainGrounded(cat.standingOn, seen);
+    }
+
+    // Проверка: упирается ли котик слева или справа в стену / границу карты
+    function isBlockedLeft(c, solids) {
+        if (c.x <= 1) return true;
+        const probe = { x: c.x - 2, y: c.y + 3, w: 2, h: c.h - 6 };
+        return solids.some(s => rectOverlap(probe, s));
+    }
+    function isBlockedRight(c, solids) {
+        if (c.x + c.w >= WORLD_W - 1) return true;
+        const probe = { x: c.x + c.w, y: c.y + 3, w: 2, h: c.h - 6 };
+        return solids.some(s => rectOverlap(probe, s));
+    }
+
+    // Безопасное выталкивание из твёрдых препятствий по оси X (никогда не выкидывает сквозь стену при vx === 0)
+    function resolveSolidsX(c, prevX, solids) {
+        c.x = Math.max(0, Math.min(WORLD_W - c.w, c.x));
+        for (const s of solids) {
+            if (!rectOverlap(c, s)) continue;
+            const prevRight = prevX + c.w;
+            if (prevRight <= s.x + 4) {
+                c.x = s.x - c.w;
+            } else if (prevX >= s.x + s.w - 4) {
+                c.x = s.x + s.w;
+            } else {
+                const penLeft = (c.x + c.w) - s.x;
+                const penRight = (s.x + s.w) - c.x;
+                c.x = penLeft < penRight ? s.x - c.w : s.x + s.w;
+            }
+        }
+        c.x = Math.max(0, Math.min(WORLD_W - c.w, c.x));
     }
 
     // Котики бегают в случайных направлениях и запрыгивают друг другу на головы в пустой комнате
@@ -1000,14 +1041,17 @@
     function updateMenuBackground() {
         const floorY = 630;
         menuCats.forEach(c => {
+            c.prevX = c.x;
+            c.prevY = c.y;
             c.aiTimer--;
             if (c.aiTimer <= 0) {
                 const r = Math.random();
                 c.aiDir = r < 0.36 ? -1 : (r < 0.72 ? 1 : 0);
                 c.aiTimer = 35 + Math.random() * 95;
-                if (c.onGround && Math.random() < 0.58) {
+                if (isChainGrounded(c) && Math.random() < 0.58) {
                     c.vy = JUMP_VEL * (0.85 + Math.random() * 0.22);
                     c.onGround = false;
+                    c.standingOn = null;
                     c.scaleX = 0.8; c.scaleY = 1.2;
                 }
             }
@@ -1044,13 +1088,41 @@
             for (let j = 0; j < menuCats.length; j++) {
                 if (i === j) continue;
                 const bot = menuCats[j];
-                if (rectOverlap(top, bot) && (top.y - top.vy + top.h) <= bot.y + 12) {
+                if (top.vy < bot.vy - 0.5) continue;
+                if (rectOverlap(top, bot) && (top.prevY + top.h) <= bot.prevY + 12) {
                     top.y = bot.y - top.h;
                     top.vy = 0;
                     top.onGround = true;
                     top.standingOn = bot;
                 }
             }
+        }
+    }
+
+    function triggerTeamRespawn(incrementSeq) {
+        if (!levelData) return;
+        cats.forEach((cat, i) => {
+            if (cat.inDoor) return;
+            const sp = levelData.spawns[i] || levelData.spawns[0];
+            cat.x = sp.x;
+            cat.y = sp.y;
+            cat.prevX = sp.x;
+            cat.prevY = sp.y;
+            cat.tx = sp.x;
+            cat.ty = sp.y;
+            cat.vx = 0;
+            cat.vy = 0;
+            cat.onGround = false;
+            cat.standingOn = null;
+            cat.coyote = 0;
+            cat.jumpBuf = 0;
+        });
+        ropeFreezeTimer = 24;
+        if (incrementSeq) localRespawnSeq++;
+        if (gameMode === 'online') {
+            mpState.lastTickKey = '';
+            mpState.lastLevelKey = '';
+            sendOnlineTick(true);
         }
     }
 
@@ -1061,6 +1133,8 @@
         isPaused = false;
         particles = [];
         activeCatIdx = 0;
+        ropeFreezeTimer = 0;
+        localRespawnSeq = 0;
 
         levelData = buildLevel(idx, numPlayers);
         if (onlinePlayers && onlinePlayers.length > 0) {
@@ -1104,7 +1178,7 @@
                 moveX = tMove !== 0 ? tMove : kb;
                 jump = input.keys['KeyW'] || input.keys['ArrowUp'] || input.keys['Space'] || input.touchJump;
             } else if (cats[idx]) {
-                moveX = cats[idx].remoteMX || 0; // направление, присланное другим игроком
+                moveX = cats[idx].remoteMX || 0;
             }
             return { moveX, jump };
         }
@@ -1130,7 +1204,19 @@
             p.x += p.vx; p.y += p.vy; p.vy += 0.25; p.life--;
             if (p.life <= 0) particles.splice(i, 1);
         }
-        if (levelCompleted || !levelData) return;
+        if (!levelData) return;
+
+        // Пока ждём других игроков на экране финиша уровня в онлайне, продолжаем держать связь
+        if (levelCompleted) {
+            if (gameMode === 'online' && animTime - mpState.lastOnlineSend > 0.4) {
+                mpState.lastOnlineSend = animTime;
+                sendOnlineTick(false);
+            }
+            return;
+        }
+
+        if (ropeFreezeTimer > 0) ropeFreezeTimer--;
+        let forceSyncNow = false;
 
         // 1. Кнопки уровня
         buttons.forEach(btn => {
@@ -1166,8 +1252,9 @@
             }
             const dy = l.y - l.prevY;
             if (dy !== 0) {
-                cats.forEach(c => {
-                    if (!c.inDoor && c.x + c.w > l.x && c.x < l.x + l.w && Math.abs((c.y + c.h) - l.prevY) < 7) c.y += dy;
+                cats.forEach((c, idx) => {
+                    if (c.inDoor || (gameMode === 'online' && idx !== mpState.myCatIndex)) return;
+                    if (c.x + c.w > l.x && c.x < l.x + l.w && Math.abs((c.y + c.h) - l.prevY) < 7) c.y += dy;
                 });
             }
         });
@@ -1186,14 +1273,24 @@
 
         const solids = [...platforms, ...bridges.filter(b => b.active), ...lifts, ...gates.filter(g => !g.open)];
 
-        // 5. Движение котиков
+        // 5. Движение котиков (с сохранением prevX/prevY для всех, включая удалённых)
         cats.forEach((cat, idx) => {
+            cat.prevX = cat.x;
+            cat.prevY = cat.y;
             if (cat.inDoor) return;
+
             if (gameMode === 'online' && idx !== mpState.myCatIndex) {
-                cat.x += (cat.tx - cat.x) * 0.28;
-                cat.y += (cat.ty - cat.y) * 0.28;
+                const nx = cat.x + (cat.tx - cat.x) * 0.32;
+                const ny = cat.y + (cat.ty - cat.y) * 0.32;
+                cat.vx = nx - cat.x;
+                cat.vy = ny - cat.y;
+                cat.x = nx;
+                cat.y = ny;
+                cat.onGround = Math.abs(cat.vy) < 0.25;
+                cat.blink--; if (cat.blink < -8) cat.blink = 120 + Math.random() * 180;
                 return;
             }
+
             const ctrl = getCatInput(idx);
             if (Math.abs(ctrl.moveX) > 0.1) {
                 cat.vx = ctrl.moveX * MOVE_SPEED;
@@ -1206,10 +1303,12 @@
             if (ctrl.jump && !cat.jumpHeld) cat.jumpBuf = 8;
             cat.jumpHeld = ctrl.jump;
             if (cat.jumpBuf > 0) cat.jumpBuf--;
-            if (cat.onGround) cat.coyote = 6;
+
+            const supported = isChainGrounded(cat);
+            if (supported) cat.coyote = 6;
             else if (cat.coyote > 0) cat.coyote--;
 
-            if (cat.jumpBuf > 0 && cat.coyote > 0) {
+            if (cat.jumpBuf > 0 && cat.coyote > 0 && (supported || !cat.standingOn)) {
                 cat.vy = JUMP_VEL;
                 cat.onGround = false; cat.coyote = 0; cat.jumpBuf = 0; cat.standingOn = null;
                 cat.scaleX = 0.78; cat.scaleY = 1.24;
@@ -1258,34 +1357,64 @@
 
         const allSolids = [...solids, ...crates];
 
-        [...cats].filter(c => !c.inDoor).sort((a, b) => b.y - a.y).forEach(c => {
-            if (c.standingOn && !c.standingOn.inDoor) c.x += c.standingOn.vx;
-        });
-
-        cats.forEach((c, idx) => {
-            if (c.inDoor || (gameMode === 'online' && idx !== mpState.myCatIndex)) return;
-            c.x = Math.max(0, Math.min(WORLD_W - c.w, c.x + c.vx));
-            for (const s of allSolids) {
-                if (rectOverlap(c, s)) c.x = c.vx > 0 ? s.x - c.w : s.x + s.w;
+        // 7. Перенос верхнего кота при движении нижнего по X
+        [...cats].filter(c => !c.inDoor).sort((a, b) => b.y - a.y).forEach((c) => {
+            const idx = cats.indexOf(c);
+            if (gameMode === 'online' && idx !== mpState.myCatIndex) return;
+            if (c.standingOn && !c.standingOn.inDoor) {
+                c.x += (c.standingOn.x - c.standingOn.prevX);
             }
         });
 
-        for (let i = 0; i < cats.length; i++) {
-            for (let j = i + 1; j < cats.length; j++) {
-                const a = cats[i], b = cats[j];
-                if (a.inDoor || b.inDoor) continue;
-                if (rectOverlap(a, b)) {
+        // 8. Горизонтальное перемещение + столкновение со стенами
+        cats.forEach((c, idx) => {
+            if (c.inDoor || (gameMode === 'online' && idx !== mpState.myCatIndex)) return;
+            const beforeX = c.x;
+            c.x += c.vx;
+            resolveSolidsX(c, beforeX, allSolids);
+        });
+
+        // 9. Горизонтальное расталкивание котиков (с защитой от вдавливания в стену и вылета за карту)
+        for (let pass = 0; pass < 2; pass++) {
+            for (let i = 0; i < cats.length; i++) {
+                for (let j = i + 1; j < cats.length; j++) {
+                    const a = cats[i], b = cats[j];
+                    if (a.inDoor || b.inDoor) continue;
+                    if (!rectOverlap(a, b)) continue;
+
                     const ovY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
                     const ovX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-                    if (ovX < ovY && ovY > 8) {
-                        const push = ovX / 2;
-                        if (a.x < b.x) { a.x -= push; b.x += push; }
-                        else { a.x += push; b.x -= push; }
+                    if (ovX >= ovY || ovY <= 8) continue;
+
+                    const leftCat = a.x <= b.x ? a : b;
+                    const rightCat = a.x <= b.x ? b : a;
+                    const leftIdx = cats.indexOf(leftCat);
+                    const rightIdx = cats.indexOf(rightCat);
+                    const leftMovable = gameMode !== 'online' || leftIdx === mpState.myCatIndex;
+                    const rightMovable = gameMode !== 'online' || rightIdx === mpState.myCatIndex;
+
+                    const pinL = !leftMovable || isBlockedLeft(leftCat, allSolids);
+                    const pinR = !rightMovable || isBlockedRight(rightCat, allSolids);
+
+                    const prevL = leftCat.x;
+                    const prevR = rightCat.x;
+
+                    if (pinL && !pinR) {
+                        rightCat.x += ovX;
+                    } else if (pinR && !pinL) {
+                        leftCat.x -= ovX;
+                    } else if (!pinL && !pinR) {
+                        leftCat.x -= ovX / 2;
+                        rightCat.x += ovX / 2;
                     }
+
+                    if (leftMovable) resolveSolidsX(leftCat, prevL, allSolids);
+                    if (rightMovable) resolveSolidsX(rightCat, prevR, allSolids);
                 }
             }
         }
 
+        // 10. Вертикальное перемещение + столкновение с платформами и батутами
         cats.forEach((c, idx) => {
             if (c.inDoor || (gameMode === 'online' && idx !== mpState.myCatIndex)) return;
             const wasGround = c.onGround;
@@ -1312,27 +1441,35 @@
                     spawnParticles(tr.x + tr.w / 2, tr.y, COLORS.trampoline, 8);
                 }
             });
-
-            if (c.y > WORLD_H + 60) {
-                const sp = levelData.spawns[idx] || levelData.spawns[0];
-                c.x = sp.x; c.y = sp.y - 20; c.vx = 0; c.vy = 0;
-            }
         });
 
+        // 11. Приземление котика на голову другого котика (без взаимного отталкивания в воздухе)
         for (let i = 0; i < cats.length; i++) {
+            if (gameMode === 'online' && i !== mpState.myCatIndex) continue;
             const top = cats[i];
-            if (top.inDoor || top.vy < 0) continue;
+            if (top.inDoor) continue;
+
             for (let j = 0; j < cats.length; j++) {
                 if (i === j) continue;
                 const bot = cats[j];
-                if (bot.inDoor) continue;
-                if (rectOverlap(top, bot) && (top.y - top.vy + top.h) <= bot.y + 14) {
-                    top.y = bot.y - top.h; top.vy = 0; top.onGround = true; top.standingOn = bot;
+                if (bot.inDoor || !rectOverlap(top, bot)) continue;
+
+                // Верхний опускается на нижнего (или стоит на нём)
+                if (top.vy >= 0 && top.vy >= bot.vy - 0.5 && (top.prevY + top.h) <= bot.prevY + 12) {
+                    top.y = bot.y - top.h;
+                    top.vy = 0;
+                    top.onGround = true;
+                    top.standingOn = bot;
+                } else if (top.vy < 0 && (top.prevY >= bot.prevY + bot.h - 10)) {
+                    // Удар головой снизу о напарника — гасим подъём, не подбрасывая верхнего
+                    top.y = bot.y + bot.h;
+                    top.vy = Math.max(0, bot.vy);
                 }
             }
         }
 
-        if (levelData.rope) {
+        // 12. Физика верёвки и единый респавн команды при падении в ущелье
+        if (levelData.rope && ropeFreezeTimer <= 0) {
             const maxDist = 110;
             for (let k = 0; k < 3; k++) {
                 for (let i = 0; i < cats.length - 1; i++) {
@@ -1343,14 +1480,45 @@
                     const d = Math.hypot(dx, dy);
                     if (d > maxDist) {
                         const f = (d - maxDist) / d * 0.5;
-                        if (gameMode !== 'online' || i === mpState.myCatIndex) { a.x += dx * f; a.y += dy * f; }
-                        if (gameMode !== 'online' || i + 1 === mpState.myCatIndex) { b.x -= dx * f; b.y -= dy * f; }
+                        if (gameMode !== 'online' || i === mpState.myCatIndex) {
+                            const prevAX = a.x;
+                            a.x += dx * f;
+                            a.y += dy * f;
+                            if (dy * f < 0 && a.vy > 2) a.vy *= 0.85;
+                            resolveSolidsX(a, prevAX, allSolids);
+                        }
+                        if (gameMode !== 'online' || i + 1 === mpState.myCatIndex) {
+                            const prevBX = b.x;
+                            b.x -= dx * f;
+                            b.y -= dy * f;
+                            if (-dy * f < 0 && b.vy > 2) b.vy *= 0.85;
+                            resolveSolidsX(b, prevBX, allSolids);
+                        }
                     }
                 }
             }
         }
 
-        // Ключ и Дверь
+        // Проверка падения в пропасть
+        if (levelData.rope) {
+            const anyFell = cats.some(c => !c.inDoor && c.y > FLOOR_Y + 70);
+            if (anyFell) {
+                triggerTeamRespawn(gameMode === 'online' && mpState.isHost);
+                forceSyncNow = true;
+            }
+        } else {
+            cats.forEach((c, idx) => {
+                if (c.inDoor || (gameMode === 'online' && idx !== mpState.myCatIndex)) return;
+                if (c.y > WORLD_H + 50) {
+                    const sp = levelData.spawns[idx] || levelData.spawns[0];
+                    c.x = sp.x; c.y = sp.y - 10; c.prevX = c.x; c.prevY = c.y;
+                    c.vx = 0; c.vy = 0; c.standingOn = null;
+                    if (gameMode === 'online') forceSyncNow = true;
+                }
+            });
+        }
+
+        // 13. Ключ и Дверь
         if (!keyObj.used) {
             if (keyObj.carrierId === -1) {
                 for (const c of cats) {
@@ -1358,6 +1526,7 @@
                         keyObj.carrierId = c.id;
                         audio.keyPickup();
                         spawnParticles(keyObj.x + 14, keyObj.y + 14, COLORS.key, 12);
+                        forceSyncNow = true;
                         break;
                     }
                 }
@@ -1373,6 +1542,7 @@
                         keyObj.used = true;
                         audio.doorOpen();
                         spawnParticles(doorObj.x + doorObj.w / 2, doorObj.y + doorObj.h / 2, COLORS.key, 20);
+                        forceSyncNow = true;
                     }
                 }
             }
@@ -1383,24 +1553,28 @@
             cats.forEach((c, idx) => {
                 if (gameMode === 'online' && idx !== mpState.myCatIndex) return;
                 if (!c.inDoor && rectOverlap(c, doorObj)) {
-                    c.inDoor = true; changed = true;
+                    c.inDoor = true;
+                    changed = true;
+                    forceSyncNow = true;
                     spawnParticles(doorObj.x + doorObj.w / 2, doorObj.y + doorObj.h / 2, c.color, 10);
                     if (gameMode === 'single' && idx === activeCatIdx) switchNextCat();
                 }
             });
             if (changed) { updateHUD(); buildCatSelectorBar(); }
-
-            if (cats.every(c => c.inDoor)) {
-                levelCompleted = true;
-                settings.completedLevels.add(currentLevelIdx);
-                audio.win();
-                showLevelComplete();
-            }
         }
 
-        if (gameMode === 'online' && animTime - mpState.lastOnlineSend > 0.065) {
+        // ВАЖНО: отправляем пакет в онлайн ДО проверки завершения уровня,
+        // чтобы хост гарантированно получил inDoor: true последнего вошедшего игрока!
+        if (gameMode === 'online' && (forceSyncNow || animTime - mpState.lastOnlineSend > 0.065)) {
             mpState.lastOnlineSend = animTime;
-            sendOnlineTick();
+            sendOnlineTick(forceSyncNow);
+        }
+
+        if (doorObj.unlocked && cats.every(c => c.inDoor)) {
+            levelCompleted = true;
+            settings.completedLevels.add(currentLevelIdx);
+            audio.win();
+            showLevelComplete();
         }
     }
 
@@ -1773,9 +1947,9 @@
         lastResetTick: 0,
         heartbeatTimer: null,
         remote: null,
-        remotePos: {},      // последние позиции других игроков (из Firebase)
-        levelRemote: null,  // последнее состояние уровня от хоста
-        playerIds: [],      // порядок игроков = индексы котиков
+        remotePos: {},
+        levelRemote: null,
+        playerIds: [],
         lastTickKey: '', lastTickAt: 0, lastLevelKey: '', lastLevelAt: 0
     };
 
@@ -1830,7 +2004,7 @@
 
     async function createRoom(name, isPrivate, code, maxPlayers) {
         await leaveCurrentRoom(true);
-        const id = 'r_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
+        const id = 'r_' + Math.random().toString(36).slice(2, 5) + '_' + Date.now().toString(36);
         const pName = document.getElementById('input-player-name').value.trim() || settings.playerName;
         settings.playerName = pName; saveSettings();
         const roomCode4 = /^\d{4}$/.test(code) ? code : String(Math.floor(1000 + Math.random() * 9000));
@@ -2003,26 +2177,33 @@
         return [];
     }
 
-    // Отправка своей позиции (только при изменениях + «пульс» раз в ~0.7 с) и состояния уровня (только хост)
-    function sendOnlineTick() {
+    // Отправка своей позиции + флагов двери/ключа, и состояния уровня от хоста
+    function sendOnlineTick(force) {
         const rid = mpState.currentRoomId;
         const me = cats[mpState.myCatIndex];
         if (!rid || !me) return;
         const t = performance.now();
         const mv = getCatInput(mpState.myCatIndex).moveX;
         const payload = {
-            x: Math.round(me.x), y: Math.round(me.y), facing: me.facing > 0 ? 1 : -1,
-            inDoor: Boolean(me.inDoor), mx: mv > 0.2 ? 1 : (mv < -0.2 ? -1 : 0),
-            k: mpState.lastResetTick || 0, lastSeen: Date.now()
+            x: Math.round(me.x),
+            y: Math.round(me.y),
+            facing: me.facing > 0 ? 1 : -1,
+            inDoor: Boolean(me.inDoor),
+            mx: mv > 0.2 ? 1 : (mv < -0.2 ? -1 : 0),
+            kc: keyObj && keyObj.carrierId === mpState.myCatIndex ? 1 : 0,
+            du: doorObj && doorObj.unlocked ? 1 : 0,
+            k: mpState.lastResetTick || 0,
+            lastSeen: Date.now()
         };
-        const key = [payload.x, payload.y, payload.facing, payload.inDoor, payload.mx, payload.k].join(',');
-        const sendPos = key !== mpState.lastTickKey || (t - mpState.lastTickAt) > 700;
+        const key = [payload.x, payload.y, payload.facing, payload.inDoor, payload.mx, payload.kc, payload.du, payload.k].join(',');
+        const sendPos = Boolean(force) || key !== mpState.lastTickKey || (t - mpState.lastTickAt) > 700;
         if (sendPos) { mpState.lastTickKey = key; mpState.lastTickAt = t; }
 
         let levelState = null;
         if (mpState.isHost && doorObj && keyObj) {
             const ls = {
                 k: mpState.lastResetTick || 0,
+                respawnSeq: localRespawnSeq,
                 doorUnlocked: Boolean(doorObj.unlocked),
                 keyUsed: Boolean(keyObj.used),
                 keyCarrier: typeof keyObj.carrierId === 'number' ? keyObj.carrierId : -1,
@@ -2033,7 +2214,7 @@
                 btnLatched: buttons.map(b => Boolean(b.latched))
             };
             const lk = JSON.stringify(ls);
-            if (lk !== mpState.lastLevelKey || (t - mpState.lastLevelAt) > 1500) {
+            if (Boolean(force) || lk !== mpState.lastLevelKey || (t - mpState.lastLevelAt) > 1500) {
                 mpState.lastLevelKey = lk; mpState.lastLevelAt = t; levelState = ls;
             }
         }
@@ -2052,11 +2233,19 @@
         }
     }
 
-    // Состояние уровня от хоста (гости подстраиваются под него; всё монотонное, чтобы не было «дёрганья»)
+    // Состояние уровня от хоста
     function applyLevelState(st) {
         if (!st || mpState.isHost || gameMode !== 'online' || !levelData) return;
         if ((st.k || 0) !== (mpState.lastResetTick || 0)) return;
-        if (st.doorUnlocked && doorObj) doorObj.unlocked = true;
+
+        if (typeof st.respawnSeq === 'number' && st.respawnSeq > localRespawnSeq) {
+            localRespawnSeq = st.respawnSeq;
+            triggerTeamRespawn(false);
+        }
+        if (st.doorUnlocked && doorObj) {
+            doorObj.unlocked = true;
+            if (keyObj) keyObj.used = true;
+        }
         if (keyObj) {
             if (st.keyUsed) keyObj.used = true;
             if (typeof st.keyCarrier === 'number' && st.keyCarrier !== -1) keyObj.carrierId = st.keyCarrier;
@@ -2076,9 +2265,20 @@
         });
         toArr(st.btnLatched).forEach((v, i) => { if (v && buttons[i]) buttons[i].latched = true; });
         updateHUD();
+        checkOnlineCompletion();
     }
 
-    // Позиции других игроков -> цели интерполяции их котиков
+    function checkOnlineCompletion() {
+        if (gameMode !== 'online' || levelCompleted || !doorObj || !doorObj.unlocked) return;
+        if (cats.length > 0 && cats.every(c => c.inDoor)) {
+            levelCompleted = true;
+            settings.completedLevels.add(currentLevelIdx);
+            audio.win();
+            showLevelComplete();
+        }
+    }
+
+    // Позиции и статусы других игроков
     function applyRemotePositions(playerList) {
         if (gameMode !== 'online') return;
         let doorChanged = false;
@@ -2086,21 +2286,42 @@
             if (p.id === mpState.clientId || !cats[idx]) return;
             const rp = mpState.remotePos[p.id] || p;
             if (typeof rp.x !== 'number' || typeof rp.y !== 'number' || isNaN(rp.x) || isNaN(rp.y)) return;
-            if (rp.k !== undefined && (rp.k || 0) !== (mpState.lastResetTick || 0)) return; // пакет от прошлого запуска уровня
+            if (rp.k !== undefined && (rp.k || 0) !== (mpState.lastResetTick || 0)) return;
             const c = cats[idx];
-            c.tx = rp.x; c.ty = rp.y;
+            c.tx = rp.x;
+            c.ty = rp.y;
             c.facing = rp.facing === -1 ? -1 : 1;
             c.remoteMX = rp.mx || 0;
-            if (rp.inDoor && !c.inDoor) { c.inDoor = true; doorChanged = true; }
+
+            if (rp.kc && keyObj && !keyObj.used && keyObj.carrierId === -1) {
+                keyObj.carrierId = idx;
+            }
+            if (rp.du && doorObj && !doorObj.unlocked) {
+                doorObj.unlocked = true;
+                if (keyObj) keyObj.used = true;
+            }
+            if (rp.inDoor && !c.inDoor) {
+                c.inDoor = true;
+                doorChanged = true;
+            }
         });
-        if (doorChanged) { updateHUD(); }
+        if (doorChanged) {
+            updateHUD();
+            checkOnlineCompletion();
+        }
     }
 
     function onRemotePos(uid, v) {
         if (!v || typeof v !== 'object') return;
         mpState.remotePos[uid] = {
-            x: Number(v.x), y: Number(v.y), facing: v.f === -1 ? -1 : 1,
-            inDoor: v.d === 1 || v.d === true, mx: Number(v.m) || 0, k: Number(v.k) || 0
+            x: Number(v.x),
+            y: Number(v.y),
+            facing: v.f === -1 ? -1 : 1,
+            inDoor: v.d === 1 || v.d === true,
+            mx: Number(v.m) || 0,
+            kc: v.kc === 1,
+            du: v.du === 1,
+            k: Number(v.k) || 0
         };
         if (gameMode === 'online') applyRemotePositions(mpState.playerIds.map(id => ({ id })));
     }
@@ -2676,16 +2897,7 @@
 </script>
 
 <!-- ========================================================================= -->
-<!-- МОДУЛЬ FIREBASE REALTIME DATABASE (не блокирует запуск игры)              -->
-<!--                                                                           -->
-<!-- Структура базы (всё лёгкое, позиции не попадают в список комнат):         -->
-<!--   rooms/{rid}              мета комнаты (название, тип, хозяин, уровень)  -->
-<!--   players/{rid}/{uid}      кто в комнате (имя, joinedAt) — редкие записи  -->
-<!--   pos/{rid}/{uid}          позиция котика, ~15 раз/с, только при движении -->
-<!--   level/{rid}              состояние уровня от хозяина (ящики, лифты...)  -->
-<!--   roomCodes/{rid}          код закрытой комнаты (читать нельзя, только    -->
-<!--                            правила); joinAttempts — проверка кода сервером -->
-<!-- Правила базы: файл database.rules.json                                    -->
+<!-- МОДУЛЬ FIREBASE REALTIME DATABASE                                         -->
 <!-- ========================================================================= -->
 <script type="module">
     (async function initFirebaseRealtimeDB() {
@@ -2723,7 +2935,6 @@
             const app = initializeApp(CFG, 'pico-cats');
             const auth = getAuth(app);
 
-            // Анонимный вход: у каждого игрока свой uid, правила базы опираются на него
             let user = auth.currentUser;
             if (!user) {
                 try {
@@ -2743,7 +2954,6 @@
             const posRef = (rid) => ref(db, `pos/${rid}/${cid}`);
             const attemptRef = (rid) => ref(db, `joinAttempts/${rid}/${cid}`);
 
-            // Серверное время (часы телефона могут врать)
             let offset = 0;
             onValue(ref(db, '.info/serverTimeOffset'), (s) => { offset = Number(s.val()) || 0; });
             const now = () => Date.now() + offset;
@@ -2761,7 +2971,7 @@
 
             let roomsRaw = {};
             let playersRaw = {};
-            let cur = null; // текущая комната: { rid, code, joinedAt, joined, seen, unsubs, dcs, ... }
+            let cur = null;
             const cleaning = new Set();
 
             const newCur = (rid, code) => {
@@ -2773,7 +2983,6 @@
                 };
             };
 
-            // ----- сборка комнаты в формат, который понимает игра ----------------
             function composeRoom(rid) {
                 const meta = roomsRaw[rid];
                 if (!meta || typeof meta !== 'object') return null;
@@ -2781,7 +2990,6 @@
                     .filter(([, p]) => p && typeof p === 'object')
                     .sort((a, b) => ((a[1].joinedAt || 0) - (b[1].joinedAt || 0)) || (a[0] < b[0] ? -1 : 1));
                 const players = {};
-                // Цвет котика = место в очереди входа; одинаковый порядок у всех клиентов
                 list.forEach(([uid, p], i) => {
                     players[uid] = { id: uid, name: String(p.name || 'Котик').slice(0, 14), colorIndex: i % 8 };
                 });
@@ -2808,7 +3016,6 @@
                 if (cur) syncCurrentRoom();
             }
 
-            // ----- текущая комната ------------------------------------------------
             function cancelDisconnects() {
                 if (!cur) return;
                 cur.dcs.forEach((d) => { try { d.cancel().catch(() => {}); } catch (e) {} });
@@ -2827,7 +3034,6 @@
                 MP.leaveCurrentRoom(false);
             }
 
-            // Если связь оборвётся — сервер сам уберёт нас из комнаты
             async function registerDisconnect(rid) {
                 cancelDisconnects();
                 const ops = [onDisconnect(playerRef(rid)), onDisconnect(posRef(rid)), onDisconnect(attemptRef(rid))];
@@ -2856,7 +3062,6 @@
                 ]);
             }
 
-            // Комнаты без игроков (например, все закрыли вкладки) чистит любой клиент
             function cleanupOrphans() {
                 const t = now();
                 for (const [rid, meta] of Object.entries(roomsRaw)) {
@@ -2892,9 +3097,8 @@
                 cur.seen = true;
                 if (!cur.joined) return;
 
-                if (!room.players[cid]) { reassertPresence(); return; } // сервер успел нас убрать (долгий обрыв)
+                if (!room.players[cid]) { reassertPresence(); return; }
 
-                // Лишний игрок (две заявки на последнее место) — выходим
                 if (room.players[cid].colorIndex >= room.maxPlayers) {
                     const rid = cur.rid;
                     MP.leaveCurrentRoom(false);
@@ -2902,7 +3106,6 @@
                     return;
                 }
 
-                // Хост пропал без выхода: самый ранний из оставшихся забирает роль
                 if (!room.players[room.hostId] && !cur.takeover) {
                     const first = Object.values(room.players).sort((a, b) => a.colorIndex - b.colorIndex)[0];
                     if (first && first.id === cid) {
@@ -2913,7 +3116,6 @@
                 MP.handleRoomSnapshot(room);
             }
 
-            // ----- API для игры ---------------------------------------------------
             MP.state.remote = {
                 async refresh() { recompute(); },
 
@@ -2951,7 +3153,6 @@
                     if (!room) { if (!quiet) MP.showToast('Комната уже закрыта'); return false; }
                     cur = newCur(rid, code);
                     try {
-                        // Закрытая комната: код сверяет сервер (joinAttempts), сам код нигде не читается
                         if (room.isPrivate && room.hostId !== cid) {
                             try {
                                 await withTimeout(set(attemptRef(rid), String(code || '')));
@@ -2983,7 +3184,6 @@
                     return true;
                 },
 
-                // Быстрый вход по 4 цифрам: открытые — по коду комнаты; закрытые — сервер сам сверяет код
                 async joinByCode(code) {
                     const rooms = Object.values(MP.state.roomsMap).filter((r) => MP.isRoomActive(r));
                     const open = rooms.find((r) => !r.isPrivate && String(r.code) === code);
@@ -2994,7 +3194,7 @@
                     MP.showToast('Комната с кодом ' + code + ' не найдена');
                 },
 
-                heartbeat() { /* присутствие держит onDisconnect, пульс не нужен */ },
+                heartbeat() {},
 
                 async leaveRoom(rid) {
                     const wasHost = Boolean(roomsRaw[rid] && roomsRaw[rid].hostId === cid);
@@ -3024,13 +3224,21 @@
 
                 syncTick(rid, p, lvl) {
                     if (p) {
-                        set(posRef(rid), { x: p.x, y: p.y, f: p.facing, d: p.inDoor ? 1 : 0, m: p.mx | 0, k: p.k || 0 }).catch(() => {});
+                        set(posRef(rid), {
+                            x: p.x,
+                            y: p.y,
+                            f: p.facing,
+                            d: p.inDoor ? 1 : 0,
+                            m: p.mx | 0,
+                            kc: p.kc ? 1 : 0,
+                            du: p.du ? 1 : 0,
+                            k: p.k || 0
+                        }).catch(() => {});
                     }
                     if (lvl) set(ref(db, `level/${rid}`), lvl).catch(() => {});
                 }
             };
 
-            // ----- подписки на списки (лёгкие: без позиций) -------------------------
             const onListError = (e) => {
                 console.warn('Realtime DB read error:', e);
                 setBadge('🔴 Нет доступа к базе: опубликуйте правила', 'bad');
@@ -3041,7 +3249,7 @@
             onValue(ref(db, '.info/connected'), (s) => {
                 const on = s.val() === true;
                 setBadge(on ? '🟢 Онлайн (Firebase)' : '🟠 Нет соединения…', on ? 'ok' : 'warn');
-                if (on && cur && cur.joined) reassertPresence(); // вернулись после обрыва
+                if (on && cur && cur.joined) reassertPresence();
             });
 
             await MP.state.remote.refresh();

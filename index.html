@@ -256,7 +256,6 @@
                     </div>
                 </div>
 
-                <!-- Список комнат + быстрый вход по 4-значному коду -->
                 <div id="multi-view-list" class="flex flex-col gap-2.5">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div class="flex items-center gap-1.5">
@@ -270,7 +269,6 @@
                         </div>
                     </div>
 
-                    <!-- Быстрый вход по 4-значному коду комнаты -->
                     <div class="flex items-center gap-2 bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-xl px-3 py-1.5">
                         <span class="text-xs font-extrabold text-[#3D405B] whitespace-nowrap">🔑 Вход по коду:</span>
                         <input id="input-quick-code" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
@@ -283,7 +281,6 @@
                     <div id="rooms-list-container" class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-2 flex flex-col gap-1.5 max-h-48 overflow-y-auto"></div>
                 </div>
 
-                <!-- Создание комнаты -->
                 <div id="multi-view-create" class="hidden bg-[#F4EFE6] border-2 border-[#3D405B] rounded-2xl p-3.5 flex flex-col gap-3">
                     <div class="flex items-center justify-between">
                         <h3 class="font-black text-base text-[#3D405B]">Создание комнаты</h3>
@@ -325,7 +322,6 @@
                     </button>
                 </div>
 
-                <!-- Лобби комнаты -->
                 <div id="multi-view-lobby" class="hidden bg-[#F4EFE6] border-2 border-[#3D405B] rounded-2xl p-3.5 flex flex-col gap-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -372,7 +368,6 @@
                     </button>
                 </div>
 
-                <!-- Музыка -->
                 <div class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-3 flex flex-col gap-2">
                     <div class="flex items-center justify-between">
                         <span class="font-black text-sm text-[#3D405B]">🎵 Музыка</span>
@@ -384,7 +379,6 @@
                     <input id="slider-music" type="range" min="0" max="100" value="50" class="w-full">
                 </div>
 
-                <!-- Звуки (SFX) -->
                 <div class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-3 flex flex-col gap-2">
                     <div class="flex items-center justify-between">
                         <span class="font-black text-sm text-[#3D405B]">🔊 Звуки (прыжки, кнопки уровня, дверь)</span>
@@ -396,7 +390,6 @@
                     <input id="slider-sfx" type="range" min="0" max="100" value="80" class="w-full">
                 </div>
 
-                <!-- Управление: Кнопки / Джойстик, Размер и Прозрачность -->
                 <div class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-3 flex flex-col gap-2.5">
                     <div class="flex items-center justify-between gap-2">
                         <span class="font-black text-sm text-[#3D405B]">🕹️ Управление</span>
@@ -421,7 +414,6 @@
                     </div>
                 </div>
 
-                <!-- Вибрация -->
                 <div class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-3 flex items-center justify-between">
                     <span class="font-black text-sm text-[#3D405B]">📳 Вибрация</span>
                     <button id="btn-toggle-vib" class="pico-btn px-4 py-1.5 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#81B29A] text-white cursor-pointer">ВКЛ</button>
@@ -451,7 +443,6 @@
 
         <!-- ==================== СЕНСОРНОЕ УПРАВЛЕНИЕ ==================== -->
         <div id="touch-controls" class="hidden absolute inset-x-0 bottom-0 px-3 sm:px-5 pb-2 sm:pb-3 flex items-end justify-between pointer-events-none z-20" style="opacity: 0.85; --ctrl-scale: 1;">
-            <!-- Левая часть: строго взаимоисключающие Кнопки ◀ ▶ или Джойстик -->
             <div class="pointer-events-auto flex items-end">
                 <div id="touch-dpad-wrap" class="flex items-center gap-3">
                     <button id="btn-touch-left" class="touch-action-btn touch-dpad-btn rounded-2xl flex items-center justify-center font-black">◀</button>
@@ -462,10 +453,8 @@
                 </div>
             </div>
 
-            <!-- Центр: Панель выбора котиков (в одиночной игре при >1 коте) -->
             <div id="cat-selector-bar" class="flex items-center gap-1.5 bg-[#FFFDF7]/90 border-2 border-[#3D405B] px-2.5 py-1.5 rounded-2xl pointer-events-auto origin-bottom" style="transform: scale(var(--ctrl-scale, 1));"></div>
 
-            <!-- Правая часть: Сменить кота + Прыжок -->
             <div class="flex items-end gap-3 pointer-events-auto">
                 <button id="btn-touch-switch" class="touch-action-btn touch-switch-btn rounded-2xl flex items-center justify-center font-black">⇄</button>
                 <button id="btn-touch-jump" class="touch-action-btn touch-jump-btn rounded-full flex items-center justify-center font-black !bg-[#81B29A] !text-white">▲</button>
@@ -542,7 +531,7 @@
     // -------------------------------------------------------------------------
     const WORLD_W = 1280;
     const WORLD_H = 720;
-    const FLOOR_Y = 555; // Безопасная нижняя зона 165px под сенсорное управление
+    const FLOOR_Y = 555;
     const CAT_SIZE = 36;
     const GRAVITY = 0.58;
     const JUMP_VEL = -12.6;
@@ -930,7 +919,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // 4. СОСТОЯНИЕ ИГРЫ И ФИЗИКА БЕЗ РАССИНХРОНА
+    // 4. СОСТОЯНИЕ ИГРЫ И ФИЗИКА
     // -------------------------------------------------------------------------
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -946,7 +935,6 @@
     let levelData = null;
     let levelCompleted = false;
     let ropeFreezeTimer = 0;
-    let localRespawnSeq = 0;
 
     let cats = [];
     let menuCats = [];
@@ -975,10 +963,10 @@
         }
     }
 
-    function createCat(id, x, y, colorIdx, label) {
+    function createCat(id, x, y, colorIdx, label, uid) {
         const cIdx = typeof colorIdx === 'number' ? colorIdx : id;
         return {
-            id, x, y, prevX: x, prevY: y, tx: x, ty: y, w: CAT_SIZE, h: CAT_SIZE,
+            id, uid: uid || null, x, y, prevX: x, prevY: y, tx: x, ty: y, w: CAT_SIZE, h: CAT_SIZE,
             vx: 0, vy: 0, color: CAT_COLORS[cIdx % 8].hex,
             label: label || String(id + 1),
             facing: 1, onGround: false, coyote: 0, jumpBuf: 0, jumpHeld: false,
@@ -988,8 +976,7 @@
         };
     }
 
-    // Проверка: опирается ли котик (через цепочку стоящих друг на друге котиков) на твёрдую землю.
-    // Запрещает бесконечный подъём при одновременных прыжках друг у друга на голове в воздухе.
+    // Проверка: опирается ли котик через цепочку на твёрдую поверхность
     function isChainGrounded(cat, visited) {
         if (!cat || !cat.onGround) return false;
         if (!cat.standingOn) return true;
@@ -999,7 +986,6 @@
         return isChainGrounded(cat.standingOn, seen);
     }
 
-    // Проверка: упирается ли котик слева или справа в стену / границу карты
     function isBlockedLeft(c, solids) {
         if (c.x <= 1) return true;
         const probe = { x: c.x - 2, y: c.y + 3, w: 2, h: c.h - 6 };
@@ -1011,7 +997,6 @@
         return solids.some(s => rectOverlap(probe, s));
     }
 
-    // Безопасное выталкивание из твёрдых препятствий по оси X (никогда не выкидывает сквозь стену при vx === 0)
     function resolveSolidsX(c, prevX, solids) {
         c.x = Math.max(0, Math.min(WORLD_W - c.w, c.x));
         for (const s of solids) {
@@ -1030,7 +1015,6 @@
         c.x = Math.max(0, Math.min(WORLD_W - c.w, c.x));
     }
 
-    // Котики бегают в случайных направлениях и запрыгивают друг другу на головы в пустой комнате
     function initMenuBackground() {
         menuCats = [];
         for (let i = 0; i < 8; i++) {
@@ -1099,7 +1083,7 @@
         }
     }
 
-    function triggerTeamRespawn(incrementSeq) {
+    function triggerTeamRespawn() {
         if (!levelData) return;
         cats.forEach((cat, i) => {
             if (cat.inDoor) return;
@@ -1117,11 +1101,9 @@
             cat.coyote = 0;
             cat.jumpBuf = 0;
         });
-        ropeFreezeTimer = 24;
-        if (incrementSeq) localRespawnSeq++;
+        ropeFreezeTimer = 28;
         if (gameMode === 'online') {
             mpState.lastTickKey = '';
-            mpState.lastLevelKey = '';
             sendOnlineTick(true);
         }
     }
@@ -1134,14 +1116,21 @@
         particles = [];
         activeCatIdx = 0;
         ropeFreezeTimer = 0;
-        localRespawnSeq = 0;
 
         levelData = buildLevel(idx, numPlayers);
         if (onlinePlayers && onlinePlayers.length > 0) {
             cats = levelData.spawns.map((s, i) => {
                 const p = onlinePlayers[i];
                 if (p && p.id === mpState.clientId) mpState.myCatIndex = i;
-                return createCat(i, s.x, s.y, p ? p.colorIndex : i, p ? p.name : String(i + 1));
+                const c = createCat(i, s.x, s.y, p ? p.colorIndex : i, p ? p.name : String(i + 1), p ? p.id : null);
+                const cached = p && mpState.remotePos[p.id];
+                if (cached && (cached.k || 0) === (mpState.lastResetTick || 0)) {
+                    c.x = cached.x; c.y = cached.y; c.tx = cached.x; c.ty = cached.y;
+                    c.prevX = cached.x; c.prevY = cached.y;
+                    c.facing = cached.facing; c.remoteMX = cached.mx;
+                    if (cached.inDoor) c.inDoor = true;
+                }
+                return c;
             });
         } else {
             cats = levelData.spawns.map((s, i) => createCat(i, s.x, s.y, i, String(i + 1)));
@@ -1206,9 +1195,9 @@
         }
         if (!levelData) return;
 
-        // Пока ждём других игроков на экране финиша уровня в онлайне, продолжаем держать связь
+        // Во время ожидания на экране финиша уровня в онлайне продолжаем слать пульс inDoor: true
         if (levelCompleted) {
-            if (gameMode === 'online' && animTime - mpState.lastOnlineSend > 0.4) {
+            if (gameMode === 'online' && animTime - mpState.lastOnlineSend > 0.35) {
                 mpState.lastOnlineSend = animTime;
                 sendOnlineTick(false);
             }
@@ -1273,15 +1262,15 @@
 
         const solids = [...platforms, ...bridges.filter(b => b.active), ...lifts, ...gates.filter(g => !g.open)];
 
-        // 5. Движение котиков (с сохранением prevX/prevY для всех, включая удалённых)
+        // 5. Движение котиков
         cats.forEach((cat, idx) => {
             cat.prevX = cat.x;
             cat.prevY = cat.y;
             if (cat.inDoor) return;
 
             if (gameMode === 'online' && idx !== mpState.myCatIndex) {
-                const nx = cat.x + (cat.tx - cat.x) * 0.32;
-                const ny = cat.y + (cat.ty - cat.y) * 0.32;
+                const nx = cat.x + (cat.tx - cat.x) * 0.35;
+                const ny = cat.y + (cat.ty - cat.y) * 0.35;
                 cat.vx = nx - cat.x;
                 cat.vy = ny - cat.y;
                 cat.x = nx;
@@ -1374,7 +1363,7 @@
             resolveSolidsX(c, beforeX, allSolids);
         });
 
-        // 9. Горизонтальное расталкивание котиков (с защитой от вдавливания в стену и вылета за карту)
+        // 9. Горизонтальное расталкивание котиков без вылета за карту у стены
         for (let pass = 0; pass < 2; pass++) {
             for (let i = 0; i < cats.length; i++) {
                 for (let j = i + 1; j < cats.length; j++) {
@@ -1443,7 +1432,7 @@
             });
         });
 
-        // 11. Приземление котика на голову другого котика (без взаимного отталкивания в воздухе)
+        // 11. Приземление котика на голову другого котика (без взаимного отталкивания)
         for (let i = 0; i < cats.length; i++) {
             if (gameMode === 'online' && i !== mpState.myCatIndex) continue;
             const top = cats[i];
@@ -1454,14 +1443,12 @@
                 const bot = cats[j];
                 if (bot.inDoor || !rectOverlap(top, bot)) continue;
 
-                // Верхний опускается на нижнего (или стоит на нём)
                 if (top.vy >= 0 && top.vy >= bot.vy - 0.5 && (top.prevY + top.h) <= bot.prevY + 12) {
                     top.y = bot.y - top.h;
                     top.vy = 0;
                     top.onGround = true;
                     top.standingOn = bot;
                 } else if (top.vy < 0 && (top.prevY >= bot.prevY + bot.h - 10)) {
-                    // Удар головой снизу о напарника — гасим подъём, не подбрасывая верхнего
                     top.y = bot.y + bot.h;
                     top.vy = Math.max(0, bot.vy);
                 }
@@ -1475,6 +1462,9 @@
                 for (let i = 0; i < cats.length - 1; i++) {
                     const a = cats[i], b = cats[i + 1];
                     if (a.inDoor || b.inDoor) continue;
+                    // Если один уже упал ниже пола в пропасть — не тянем второго вниз, сразу запускаем общий респавн
+                    if (a.y > FLOOR_Y + 25 || b.y > FLOOR_Y + 25) continue;
+
                     const dx = (b.x + b.w / 2) - (a.x + a.w / 2);
                     const dy = (b.y + b.h / 2) - (a.y + a.h / 2);
                     const d = Math.hypot(dx, dy);
@@ -1501,9 +1491,9 @@
 
         // Проверка падения в пропасть
         if (levelData.rope) {
-            const anyFell = cats.some(c => !c.inDoor && c.y > FLOOR_Y + 70);
+            const anyFell = cats.some(c => !c.inDoor && c.y > FLOOR_Y + 65);
             if (anyFell) {
-                triggerTeamRespawn(gameMode === 'online' && mpState.isHost);
+                triggerTeamRespawn();
                 forceSyncNow = true;
             }
         } else {
@@ -1551,11 +1541,11 @@
         if (doorObj.unlocked) {
             let changed = false;
             cats.forEach((c, idx) => {
-                if (gameMode === 'online' && idx !== mpState.myCatIndex) return;
+                if (gameMode === 'online' && idx !== mpState.myCatIndex && !mpState.isHost) return;
                 if (!c.inDoor && rectOverlap(c, doorObj)) {
                     c.inDoor = true;
                     changed = true;
-                    forceSyncNow = true;
+                    if (idx === mpState.myCatIndex) forceSyncNow = true;
                     spawnParticles(doorObj.x + doorObj.w / 2, doorObj.y + doorObj.h / 2, c.color, 10);
                     if (gameMode === 'single' && idx === activeCatIdx) switchNextCat();
                 }
@@ -1563,8 +1553,7 @@
             if (changed) { updateHUD(); buildCatSelectorBar(); }
         }
 
-        // ВАЖНО: отправляем пакет в онлайн ДО проверки завершения уровня,
-        // чтобы хост гарантированно получил inDoor: true последнего вошедшего игрока!
+        // Отправляем пакет в онлайн ДО проверки завершения уровня, чтобы хост получил d: 1
         if (gameMode === 'online' && (forceSyncNow || animTime - mpState.lastOnlineSend > 0.065)) {
             mpState.lastOnlineSend = animTime;
             sendOnlineTick(forceSyncNow);
@@ -2004,7 +1993,7 @@
 
     async function createRoom(name, isPrivate, code, maxPlayers) {
         await leaveCurrentRoom(true);
-        const id = 'r_' + Math.random().toString(36).slice(2, 5) + '_' + Date.now().toString(36);
+        const id = 'r_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
         const pName = document.getElementById('input-player-name').value.trim() || settings.playerName;
         settings.playerName = pName; saveSettings();
         const roomCode4 = /^\d{4}$/.test(code) ? code : String(Math.floor(1000 + Math.random() * 9000));
@@ -2177,7 +2166,7 @@
         return [];
     }
 
-    // Отправка своей позиции + флагов двери/ключа, и состояния уровня от хоста
+    // Отправка своей позиции и состояния уровня строго в формате правил Firebase RTDB
     function sendOnlineTick(force) {
         const rid = mpState.currentRoomId;
         const me = cats[mpState.myCatIndex];
@@ -2190,12 +2179,10 @@
             facing: me.facing > 0 ? 1 : -1,
             inDoor: Boolean(me.inDoor),
             mx: mv > 0.2 ? 1 : (mv < -0.2 ? -1 : 0),
-            kc: keyObj && keyObj.carrierId === mpState.myCatIndex ? 1 : 0,
-            du: doorObj && doorObj.unlocked ? 1 : 0,
             k: mpState.lastResetTick || 0,
             lastSeen: Date.now()
         };
-        const key = [payload.x, payload.y, payload.facing, payload.inDoor, payload.mx, payload.kc, payload.du, payload.k].join(',');
+        const key = [payload.x, payload.y, payload.facing, payload.inDoor, payload.mx, payload.k].join(',');
         const sendPos = Boolean(force) || key !== mpState.lastTickKey || (t - mpState.lastTickAt) > 700;
         if (sendPos) { mpState.lastTickKey = key; mpState.lastTickAt = t; }
 
@@ -2203,7 +2190,6 @@
         if (mpState.isHost && doorObj && keyObj) {
             const ls = {
                 k: mpState.lastResetTick || 0,
-                respawnSeq: localRespawnSeq,
                 doorUnlocked: Boolean(doorObj.unlocked),
                 keyUsed: Boolean(keyObj.used),
                 keyCarrier: typeof keyObj.carrierId === 'number' ? keyObj.carrierId : -1,
@@ -2237,11 +2223,6 @@
     function applyLevelState(st) {
         if (!st || mpState.isHost || gameMode !== 'online' || !levelData) return;
         if ((st.k || 0) !== (mpState.lastResetTick || 0)) return;
-
-        if (typeof st.respawnSeq === 'number' && st.respawnSeq > localRespawnSeq) {
-            localRespawnSeq = st.respawnSeq;
-            triggerTeamRespawn(false);
-        }
         if (st.doorUnlocked && doorObj) {
             doorObj.unlocked = true;
             if (keyObj) keyObj.used = true;
@@ -2278,33 +2259,41 @@
         }
     }
 
-    // Позиции и статусы других игроков
+    // Позиции других игроков -> цели интерполяции их котиков
     function applyRemotePositions(playerList) {
         if (gameMode !== 'online') return;
         let doorChanged = false;
+        let remoteRespawned = false;
+
         playerList.forEach((p, idx) => {
-            if (p.id === mpState.clientId || !cats[idx]) return;
+            if (!p || p.id === mpState.clientId) return;
+            const c = cats.find(cat => cat.uid === p.id) || cats[idx];
+            if (!c) return;
             const rp = mpState.remotePos[p.id] || p;
             if (typeof rp.x !== 'number' || typeof rp.y !== 'number' || isNaN(rp.x) || isNaN(rp.y)) return;
             if (rp.k !== undefined && (rp.k || 0) !== (mpState.lastResetTick || 0)) return;
-            const c = cats[idx];
+
+            // Если удалённый игрок телепортировался вверх на респавн — мгновенно перемещаем и не тянем старой интерполяцией
+            if (rp.y - c.ty < -110) {
+                c.x = rp.x;
+                c.y = rp.y;
+                c.prevX = rp.x;
+                c.prevY = rp.y;
+                c.vx = 0;
+                c.vy = 0;
+                remoteRespawned = true;
+            }
+
             c.tx = rp.x;
             c.ty = rp.y;
             c.facing = rp.facing === -1 ? -1 : 1;
             c.remoteMX = rp.mx || 0;
-
-            if (rp.kc && keyObj && !keyObj.used && keyObj.carrierId === -1) {
-                keyObj.carrierId = idx;
-            }
-            if (rp.du && doorObj && !doorObj.unlocked) {
-                doorObj.unlocked = true;
-                if (keyObj) keyObj.used = true;
-            }
-            if (rp.inDoor && !c.inDoor) {
-                c.inDoor = true;
-                doorChanged = true;
-            }
+            if (rp.inDoor && !c.inDoor) { c.inDoor = true; doorChanged = true; }
         });
+
+        if (remoteRespawned && levelData && levelData.rope) {
+            triggerTeamRespawn();
+        }
         if (doorChanged) {
             updateHUD();
             checkOnlineCompletion();
@@ -2314,16 +2303,13 @@
     function onRemotePos(uid, v) {
         if (!v || typeof v !== 'object') return;
         mpState.remotePos[uid] = {
-            x: Number(v.x),
-            y: Number(v.y),
-            facing: v.f === -1 ? -1 : 1,
-            inDoor: v.d === 1 || v.d === true,
-            mx: Number(v.m) || 0,
-            kc: v.kc === 1,
-            du: v.du === 1,
-            k: Number(v.k) || 0
+            x: Number(v.x), y: Number(v.y), facing: v.f === -1 ? -1 : 1,
+            inDoor: v.d === 1 || v.d === true, mx: Number(v.m) || 0, k: Number(v.k) || 0
         };
-        if (gameMode === 'online') applyRemotePositions(mpState.playerIds.map(id => ({ id })));
+        if (gameMode === 'online') {
+            const list = mpState.playerIds.length > 0 ? mpState.playerIds.map(id => ({ id })) : [{ id: uid }];
+            applyRemotePositions(list);
+        }
     }
 
     function onRemotePosRemoved(uid) { delete mpState.remotePos[uid]; }
@@ -2384,6 +2370,7 @@
                 gameMode = 'online';
                 showScreen('game');
                 loadLevel(room.levelIdx || 0, Math.max(1, playerList.length), playerList);
+                sendOnlineTick(true);
             }
             playerList.forEach((p, idx) => { if (p.id === mpState.clientId) mpState.myCatIndex = idx; });
             applyRemotePositions(playerList);
@@ -3224,16 +3211,7 @@
 
                 syncTick(rid, p, lvl) {
                     if (p) {
-                        set(posRef(rid), {
-                            x: p.x,
-                            y: p.y,
-                            f: p.facing,
-                            d: p.inDoor ? 1 : 0,
-                            m: p.mx | 0,
-                            kc: p.kc ? 1 : 0,
-                            du: p.du ? 1 : 0,
-                            k: p.k || 0
-                        }).catch(() => {});
+                        set(posRef(rid), { x: p.x, y: p.y, f: p.facing, d: p.inDoor ? 1 : 0, m: p.mx | 0, k: p.k || 0 }).catch(() => {});
                     }
                     if (lvl) set(ref(db, `level/${rid}`), lvl).catch(() => {});
                 }

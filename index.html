@@ -1216,6 +1216,16 @@
         if (ropeFreezeTimer > 0) ropeFreezeTimer--;
         let forceSyncNow = false;
 
+        if (gameMode === 'online' && !mpState.isHost && mpState.hostTarget) {
+            const nowT = performance.now();
+            crates.forEach((cr, i) => {
+                const tg = mpState.hostTarget.cratesX[i];
+                if (typeof tg !== 'number' || nowT - mpState.hostTarget.changedAt[i] < 250) return; // хост ещё двигает ящик
+                const d = tg - cr.x;
+                if (Math.abs(d) > 0.4) cr.x += d * 0.25;
+            });
+        }
+
         // 1. Кнопки уровня
         buttons.forEach(btn => {
             const was = btn.pressed || btn.latched;
@@ -1278,8 +1288,9 @@
             if (cat.inDoor) return;
 
             if (gameMode === 'online' && idx !== mpState.myCatIndex) {
-                const nx = cat.x + (cat.tx - cat.x) * 0.35;
-                const ny = cat.y + (cat.ty - cat.y) * 0.35;
+                const sp = sampleRemote(cat);
+                const nx = sp ? sp.x : cat.x + (cat.tx - cat.x) * 0.35;
+                const ny = sp ? sp.y : cat.y + (cat.ty - cat.y) * 0.35;
                 cat.vx = nx - cat.x;
                 cat.vy = ny - cat.y;
                 cat.x = nx;
@@ -1391,16 +1402,24 @@
                     const leftMovable = gameMode !== 'online' || leftIdx === mpState.myCatIndex;
                     const rightMovable = gameMode !== 'online' || rightIdx === mpState.myCatIndex;
 
+                    // Чужой котик в движении виден с задержкой сети: если толкаться с его «старой» позицией,
+                    // своего котика постоянно отбрасывает назад. Пока он бежит — проходим сквозь, когда стоит — он твёрдый.
+                    if (gameMode === 'online') {
+                        const rc = !leftMovable ? leftCat : (!rightMovable ? rightCat : null);
+                        if (rc && (Math.abs(rc.vx) > 0.3 || rc.remoteMX !== 0)) continue;
+                    }
+
                     const pinL = !leftMovable || isBlockedLeft(leftCat, allSolids);
                     const pinR = !rightMovable || isBlockedRight(rightCat, allSolids);
 
                     const prevL = leftCat.x;
                     const prevR = rightCat.x;
 
+                    const maxPush = gameMode === 'online' ? 6 : Infinity;
                     if (pinL && !pinR) {
-                        rightCat.x += ovX;
+                        rightCat.x += Math.min(ovX, maxPush);
                     } else if (pinR && !pinL) {
-                        leftCat.x -= ovX;
+                        leftCat.x -= Math.min(ovX, maxPush);
                     } else if (!pinL && !pinR) {
                         leftCat.x -= ovX / 2;
                         rightCat.x += ovX / 2;
@@ -1563,7 +1582,7 @@
         }
 
         // Отправляем пакет в онлайн ДО проверки завершения уровня (60 мс в движении / 350 мс в покое)
-        if (gameMode === 'online' && (forceSyncNow || animTime - mpState.lastOnlineSend >= 0.06)) {
+        if (gameMode === 'online' && (forceSyncNow || animTime - mpState.lastOnlineSend >= 0.05)) {
             mpState.lastOnlineSend = animTime;
             sendOnlineTick(forceSyncNow);
         }
@@ -2189,6 +2208,7 @@
             inDoor: Boolean(me.inDoor),
             mx: mv > 0.2 ? 1 : (mv < -0.2 ? -1 : 0),
             k: mpState.lastResetTick || 0,
+            ts: Math.round(performance.now()),
             lastSeen: Date.now()
         };
         const key = [payload.x, payload.y, payload.facing, payload.inDoor, payload.mx, payload.k].join(',');
@@ -2240,17 +2260,18 @@
             if (st.keyUsed) keyObj.used = true;
             if (typeof st.keyCarrier === 'number' && st.keyCarrier !== -1) keyObj.carrierId = st.keyCarrier;
         }
+        const nowT = performance.now();
+        if (!mpState.hostTarget) mpState.hostTarget = { cratesX: [], changedAt: [] };
         toArr(st.cratesX).forEach((cx, i) => {
             const c = crates[i];
-            if (c && typeof cx === 'number') c.x = Math.abs(cx - c.x) > 24 ? cx : c.x + (cx - c.x) * 0.5;
+            if (!c || typeof cx !== 'number') return;
+            if (mpState.hostTarget.cratesX[i] !== cx) { mpState.hostTarget.cratesX[i] = cx; mpState.hostTarget.changedAt[i] = nowT; }
+            if (Math.abs(cx - c.x) > 48) c.x = cx; // большое расхождение — подгоняем сразу, остальное — плавно в stepGame
         });
         toArr(st.gatesOpen).forEach((op, i) => { if (op && gates[i]) gates[i].open = true; });
         const ly = toArr(st.liftsY), ld = toArr(st.liftsDir);
         lifts.forEach((l, i) => {
-            if (typeof ly[i] === 'number') {
-                const d = ly[i] - l.y;
-                l.y = Math.abs(d) > 30 ? ly[i] : l.y + d * 0.5;
-            }
+            if (typeof ly[i] === 'number' && Math.abs(ly[i] - l.y) > 60) l.y = ly[i]; // иначе лифт едет по своей симуляции
             if (ld[i] === 1 || ld[i] === -1) l.dir = ld[i];
         });
         toArr(st.btnLatched).forEach((v, i) => { if (v && buttons[i]) buttons[i].latched = true; });
@@ -2266,6 +2287,51 @@
             audio.win();
             showLevelComplete();
         }
+    }
+
+    // ---- Плавное движение чужих котиков -------------------------------------
+    // Пакеты приходят ~20 раз/с неровно. Рисуем чужого котика NET_DELAY_MS «в прошлом»
+    // и ведём его по прямой между двумя ближайшими пакетами — без рывков и остановок.
+    const NET_DELAY_MS = 100;
+
+    function pushNetSample(c, rp, nowMs) {
+        const t = rp.t || nowMs;
+        if (!c.netBuf) c.netBuf = [];
+        const buf = c.netBuf;
+        let last = buf[buf.length - 1];
+        if (last && last.t === t) return;
+        if (last && (Math.abs(rp.x - last.x) > 320 || Math.abs(rp.y - last.y) > 320)) {
+            buf.length = 0;                       // телепорт (респавн) — без «проезда» через карту
+            c.x = rp.x; c.y = rp.y; c.prevX = rp.x; c.prevY = rp.y;
+            last = null;
+        }
+        c.netOff = typeof rp.off === 'number' ? rp.off : null;
+        if (last && rp.ts !== undefined && rp.ts !== null && t < last.t - 500) { buf.length = 0; last = null; } // часы отправителя сбросились
+        let tt = t;
+        if (last) {
+            if (c.netOff === null && tt < last.t + 20) tt = last.t + 20;   // старый формат: пачку пакетов растягиваем по времени
+            if (tt <= last.t) return;
+            // базa не шлёт повторы, поэтому после паузы «держим» старую позицию до момента старта
+            if (tt - last.t > 140 && (last.x !== rp.x || last.y !== rp.y)) buf.push({ t: tt - 60, x: last.x, y: last.y });
+        }
+        buf.push({ t: tt, x: rp.x, y: rp.y });
+        while (buf.length > 14) buf.shift();
+    }
+
+    function sampleRemote(cat) {
+        const buf = cat.netBuf;
+        if (!buf || buf.length < 2) return null;
+        const rt = (typeof cat.netOff === 'number' ? performance.now() - cat.netOff : performance.now()) - NET_DELAY_MS;
+        if (rt <= buf[0].t) return { x: buf[0].x, y: buf[0].y };
+        for (let i = buf.length - 1; i > 0; i--) {
+            const a = buf[i - 1], b = buf[i];
+            if (rt >= a.t) {
+                if (rt >= b.t) return { x: b.x, y: b.y };
+                const k = (rt - a.t) / (b.t - a.t);
+                return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+            }
+        }
+        return { x: buf[0].x, y: buf[0].y };
     }
 
     // Позиции других игроков -> цели интерполяции их котиков
@@ -2295,9 +2361,11 @@
                 c.prevY = rp.y;
                 c.vx = 0;
                 c.vy = 0;
+                c.netBuf = [];
                 remoteRespawned = true;
             }
 
+            pushNetSample(c, rp, nowMs);
             c.tx = rp.x;
             c.ty = rp.y;
             c.facing = rp.facing === -1 ? -1 : 1;
@@ -2323,16 +2391,38 @@
 
     function onRemotePos(uid, v) {
         if (!v || typeof v !== 'object' || uid === mpState.clientId) return;
-        mpState.remotePos[uid] = {
-            x: Number(v.x), y: Number(v.y), facing: v.f === -1 ? -1 : 1,
-            inDoor: v.d === 1 || v.d === true, mx: Number(v.m) || 0, k: Number(v.k) || 0
+        const tNow = performance.now();
+        // f = ts*2 + (вправо ? 1 : 0); старый формат f = ±1 тоже понимаем
+        const fRaw = Number(v.f);
+        let facing = 1, ts = null;
+        if (Math.abs(fRaw) > 1) { facing = (fRaw % 2 === 1) ? 1 : -1; ts = (fRaw - (fRaw % 2)) / 2; }
+        else if (fRaw === -1) facing = -1;
+        const next = {
+            x: Number(v.x), y: Number(v.y), facing,
+            inDoor: v.d === 1 || v.d === true, mx: Number(v.m) || 0, k: Number(v.k) || 0,
+            ts, t: ts !== null ? ts : tNow, off: null
         };
+        const old = mpState.remotePos[uid];
+        if (ts !== null) {
+            if (old && old.ts === ts) return; // дубль доставки (на pos висит и onChild*, и onValue)
+            if (!mpState.netClock) mpState.netClock = {};
+            let clk = mpState.netClock[uid];
+            if (!clk || (clk.last !== undefined && ts < clk.last - 500)) clk = mpState.netClock[uid] = { s: [] }; // у отправителя сбросились часы (перезагрузка)
+            clk.last = ts;
+            clk.s.push(tNow - ts);
+            if (clk.s.length > 60) clk.s.shift();
+            next.off = Math.min.apply(null, clk.s);   // «самый быстрый» путь = сдвиг часов; остальное — джиттер сети
+        } else if (old && old.x === next.x && old.y === next.y && old.mx === next.mx && old.facing === next.facing &&
+            old.inDoor === next.inDoor && old.k === next.k && (tNow - old.t) < 250) {
+            return;
+        }
+        mpState.remotePos[uid] = next;
         if (gameMode === 'online') {
             applyRemotePositions([{ id: uid }]);
         }
     }
 
-    function onRemotePosRemoved(uid) { delete mpState.remotePos[uid]; }
+    function onRemotePosRemoved(uid) { delete mpState.remotePos[uid]; if (mpState.netClock) delete mpState.netClock[uid]; }
 
     function onLevelState(st) {
         mpState.levelRemote = st && typeof st === 'object' ? st : null;
@@ -2386,7 +2476,7 @@
             const needLoad = gameMode !== 'online' || room.levelIdx !== currentLevelIdx || room.resetTick !== mpState.lastResetTick || cats.length !== Math.max(1, playerList.length);
             if (needLoad) {
                 mpState.lastResetTick = room.resetTick || 0;
-                mpState.lastTickKey = ''; mpState.lastLevelKey = '';
+                mpState.lastTickKey = ''; mpState.lastLevelKey = ''; mpState.hostTarget = null;
                 gameMode = 'online';
                 showScreen('game');
                 loadLevel(room.levelIdx || 0, Math.max(1, playerList.length), playerList);
@@ -3238,7 +3328,7 @@
 
                 syncTick(rid, p, lvl) {
                     if (p) {
-                        set(posRef(rid), { x: p.x, y: p.y, f: p.facing, d: p.inDoor ? 1 : 0, m: p.mx | 0, k: p.k || 0 }).catch(() => {});
+                        set(posRef(rid), { x: p.x, y: p.y, f: (typeof p.ts === 'number' ? p.ts * 2 + (p.facing > 0 ? 1 : 0) : p.facing), d: p.inDoor ? 1 : 0, m: p.mx | 0, k: p.k || 0 }).catch(() => {});
                     }
                     if (lvl) set(ref(db, `level/${rid}`), lvl).catch(() => {});
                 }

@@ -1,0 +1,3056 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Pico Cats — Кооперативный платформер</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background-color: #2B2D42;
+            font-family: 'Nunito', sans-serif;
+            touch-action: none;
+        }
+
+        /* Альбомный контейнер 16:9 на весь экран */
+        #stage-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #2B2D42;
+            overflow: hidden;
+        }
+
+        #canvas-frame {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            max-width: calc(100vh * 16 / 9);
+            max-height: calc(100vw * 9 / 16);
+            aspect-ratio: 16 / 9;
+            background: #FFFDF7;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.45);
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: #FFFDF7;
+        }
+
+        /* Тактильные кнопки (без звуков при нажатии) */
+        .pico-btn {
+            transition: transform 0.08s ease, box-shadow 0.08s ease;
+            box-shadow: 0 4px 0 rgba(61, 64, 91, 0.35);
+            touch-action: none;
+        }
+        .pico-btn:active, .pico-btn.pressed {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(61, 64, 91, 0.35);
+        }
+
+        /* Строгое скрытие неактивного элемента управления */
+        .ctrl-hidden {
+            display: none !important;
+        }
+
+        /* Виртуальный джойстик с масштабированием --ctrl-scale */
+        #joystick-zone {
+            position: relative;
+            width: calc(116px * var(--ctrl-scale, 1));
+            height: calc(116px * var(--ctrl-scale, 1));
+            border-radius: 9999px;
+            background: rgba(255, 253, 247, 0.75);
+            border: 3px solid rgba(61, 64, 91, 0.88);
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: none;
+        }
+        #joystick-knob {
+            width: calc(50px * var(--ctrl-scale, 1));
+            height: calc(50px * var(--ctrl-scale, 1));
+            border-radius: 9999px;
+            background: rgba(61, 64, 91, 0.92);
+            border: 3px solid #FFFDF7;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+            pointer-events: none;
+            transform: translate(0px, 0px);
+        }
+
+        /* Сенсорные кнопки управления с масштабированием --ctrl-scale */
+        .touch-action-btn {
+            background: rgba(255, 253, 247, 0.9);
+            border: 3px solid rgba(61, 64, 91, 0.88);
+            color: #3D405B;
+            backdrop-filter: blur(4px);
+            box-shadow: 0 5px 0 rgba(61, 64, 91, 0.32);
+            transition: transform 0.06s ease, background-color 0.08s ease;
+            touch-action: none;
+        }
+        .touch-dpad-btn {
+            width: calc(74px * var(--ctrl-scale, 1));
+            height: calc(74px * var(--ctrl-scale, 1));
+            font-size: calc(28px * var(--ctrl-scale, 1));
+        }
+        .touch-jump-btn {
+            width: calc(82px * var(--ctrl-scale, 1));
+            height: calc(82px * var(--ctrl-scale, 1));
+            font-size: calc(30px * var(--ctrl-scale, 1));
+        }
+        .touch-switch-btn {
+            width: calc(60px * var(--ctrl-scale, 1));
+            height: calc(60px * var(--ctrl-scale, 1));
+            font-size: calc(22px * var(--ctrl-scale, 1));
+        }
+        .touch-action-btn.pressed {
+            transform: translateY(4px) scale(0.95);
+            background: rgba(242, 204, 143, 0.96);
+            box-shadow: 0 1px 0 rgba(61, 64, 91, 0.32);
+        }
+
+        /* Ползунки настроек */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 10px;
+            border-radius: 999px;
+            background: #E2DDD5;
+            border: 2px solid #3D405B;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #FF8C42;
+            border: 2.5px solid #3D405B;
+            cursor: pointer;
+        }
+
+        @keyframes rotatePhone {
+            0%, 15% { transform: rotate(0deg); }
+            50%, 75% { transform: rotate(-90deg); }
+            100% { transform: rotate(0deg); }
+        }
+        .rotate-anim { animation: rotatePhone 2.2s infinite ease-in-out; }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body>
+
+<div id="stage-container">
+    <div id="canvas-frame">
+        <!-- Игровой холст (живой фон меню + уровни) -->
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- ==================== ГЛАВНОЕ МЕНЮ ==================== -->
+        <div id="screen-main" class="absolute inset-0 flex flex-col items-center justify-between p-4 sm:p-6 z-20 pointer-events-none">
+            <div class="w-full flex items-center justify-between pointer-events-auto">
+                <div class="bg-[#FFFDF7]/90 border-2 border-[#3D405B] px-3 py-1 rounded-2xl text-xs font-extrabold text-[#3D405B] shadow-sm">
+                    1–8 игроков • Альбомный режим
+                </div>
+                <button id="btn-main-fs" class="pico-btn bg-[#F2CC8F] border-2 border-[#3D405B] text-[#3D405B] px-3 py-1.5 rounded-xl font-black text-xs sm:text-sm cursor-pointer">
+                    ⛶ Полный экран
+                </button>
+            </div>
+
+            <div class="flex flex-col items-center gap-4 sm:gap-5 pointer-events-auto my-auto">
+                <div class="bg-[#FFFDF7]/92 border-4 border-[#3D405B] rounded-3xl px-8 py-4 shadow-xl text-center backdrop-blur-xs">
+                    <h1 class="text-4xl sm:text-6xl font-black text-[#3D405B] tracking-tight flex items-center justify-center gap-3">
+                        <span class="text-[#FF8C42]">PICO</span>
+                        <span class="text-[#4EA8DE]">CATS</span>
+                    </h1>
+                    <p class="text-xs sm:text-sm font-extrabold text-[#3D405B]/70 mt-1">Кооперативный платформер</p>
+                </div>
+
+                <div class="flex flex-col sm:flex-row items-center gap-3 w-full max-w-xl">
+                    <button id="btn-go-single" class="pico-btn w-60 sm:w-48 bg-[#FF8C42] border-3 border-[#3D405B] text-white font-black text-base sm:text-lg py-3.5 px-5 rounded-2xl cursor-pointer flex items-center justify-center gap-2">
+                        <span>🎮</span> Одиночная игра
+                    </button>
+                    <button id="btn-go-multi" class="pico-btn w-60 sm:w-48 bg-[#4EA8DE] border-3 border-[#3D405B] text-white font-black text-base sm:text-lg py-3.5 px-5 rounded-2xl cursor-pointer flex items-center justify-center gap-2">
+                        <span>🌐</span> Мультиплеер
+                    </button>
+                    <button id="btn-go-settings" class="pico-btn w-60 sm:w-48 bg-[#FFFDF7] border-3 border-[#3D405B] text-[#3D405B] font-black text-base sm:text-lg py-3.5 px-5 rounded-2xl cursor-pointer flex items-center justify-center gap-2">
+                        <span>⚙️</span> Настройки
+                    </button>
+                </div>
+            </div>
+
+            <div class="h-4"></div>
+        </div>
+
+        <!-- ==================== ОДИНОЧНАЯ ИГРА ==================== -->
+        <div id="screen-single" class="hidden absolute inset-0 bg-[#3D405B]/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-30">
+            <div class="w-full max-w-3xl bg-[#FFFDF7] border-4 border-[#3D405B] rounded-3xl p-4 sm:p-6 shadow-2xl flex flex-col max-h-full overflow-y-auto no-scrollbar gap-3">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xl sm:text-2xl font-black text-[#3D405B]">🎮 Одиночная игра</h2>
+                    <button data-back-main class="pico-btn bg-[#F4EFE6] border-2 border-[#3D405B] text-[#3D405B] px-3 py-1 rounded-xl font-black text-xs sm:text-sm cursor-pointer">
+                        ← Назад
+                    </button>
+                </div>
+
+                <div class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-3">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="font-extrabold text-sm text-[#3D405B]">Количество котиков:</span>
+                        <span id="single-count-label" class="font-black text-base text-[#FF8C42]">2 кота</span>
+                    </div>
+                    <div id="single-count-btns" class="grid grid-cols-8 gap-1.5"></div>
+                </div>
+
+                <div class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-3">
+                    <div class="font-extrabold text-sm text-[#3D405B] mb-2">Выберите уровень:</div>
+                    <div id="single-level-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+                </div>
+
+                <div class="flex items-center justify-between gap-3">
+                    <span class="text-xs font-bold text-[#3D405B]/70 hidden sm:inline">
+                        ПК: A/D + W/Пробел, Tab/Q/E/1–8 — смена кота, Стрелки — 2-й игрок
+                    </span>
+                    <button id="btn-start-single" class="pico-btn flex-1 sm:flex-none sm:w-56 bg-[#81B29A] border-3 border-[#3D405B] text-white font-black text-lg py-2.5 px-6 rounded-2xl cursor-pointer">
+                        ▶ Играть
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== МУЛЬТИПЛЕЕР ==================== -->
+        <div id="screen-multi" class="hidden absolute inset-0 bg-[#3D405B]/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-30">
+            <div class="w-full max-w-3xl bg-[#FFFDF7] border-4 border-[#3D405B] rounded-3xl p-4 sm:p-5 shadow-2xl flex flex-col max-h-full overflow-y-auto no-scrollbar gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-xl sm:text-2xl font-black text-[#3D405B]">🌐 Мультиплеер</h2>
+                        <span id="multi-backend-badge" class="text-[11px] font-black px-2.5 py-0.5 rounded-lg bg-[#F4EFE6] border border-[#3D405B]/30 text-[#3D405B]">
+                            🟡 Локальная сеть (вкладки)
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input id="input-player-name" type="text" maxlength="14" placeholder="Ваше имя"
+                            class="w-32 sm:w-40 bg-[#F4EFE6] border-2 border-[#3D405B] rounded-xl px-2.5 py-1 text-xs sm:text-sm font-extrabold text-[#3D405B] outline-none">
+                        <button id="btn-multi-back" class="pico-btn bg-[#F4EFE6] border-2 border-[#3D405B] text-[#3D405B] px-3 py-1 rounded-xl font-black text-xs sm:text-sm cursor-pointer">
+                            ← Назад
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Список комнат + быстрый вход по 4-значному коду -->
+                <div id="multi-view-list" class="flex flex-col gap-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5">
+                            <button data-room-filter="all" class="room-filter-btn pico-btn px-3 py-1 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#3D405B] text-white cursor-pointer">Все</button>
+                            <button data-room-filter="open" class="room-filter-btn pico-btn px-3 py-1 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#FFFDF7] text-[#3D405B] cursor-pointer">🌐 Открытые</button>
+                            <button data-room-filter="closed" class="room-filter-btn pico-btn px-3 py-1 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#FFFDF7] text-[#3D405B] cursor-pointer">🔒 Закрытые</button>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button id="btn-refresh-rooms" class="pico-btn bg-[#FFFDF7] border-2 border-[#3D405B] text-[#3D405B] px-2.5 py-1 rounded-xl font-black text-xs cursor-pointer">🔄 Обновить</button>
+                            <button id="btn-open-create" class="pico-btn bg-[#4EA8DE] border-2 border-[#3D405B] text-white px-3 py-1 rounded-xl font-black text-xs sm:text-sm cursor-pointer">+ Создать комнату</button>
+                        </div>
+                    </div>
+
+                    <!-- Быстрый вход по 4-значному коду комнаты -->
+                    <div class="flex items-center gap-2 bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-xl px-3 py-1.5">
+                        <span class="text-xs font-extrabold text-[#3D405B] whitespace-nowrap">🔑 Вход по коду:</span>
+                        <input id="input-quick-code" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
+                            class="w-24 text-center tracking-widest font-black text-sm bg-white border-2 border-[#3D405B] rounded-lg py-0.5 text-[#3D405B] outline-none">
+                        <button id="btn-quick-join" class="pico-btn bg-[#FF8C42] border-2 border-[#3D405B] text-white font-black text-xs px-3 py-1 rounded-lg cursor-pointer">
+                            Войти
+                        </button>
+                    </div>
+
+                    <div id="rooms-list-container" class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-2 flex flex-col gap-1.5 max-h-48 overflow-y-auto"></div>
+                </div>
+
+                <!-- Создание комнаты -->
+                <div id="multi-view-create" class="hidden bg-[#F4EFE6] border-2 border-[#3D405B] rounded-2xl p-3.5 flex flex-col gap-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-black text-base text-[#3D405B]">Создание комнаты</h3>
+                        <button id="btn-cancel-create" class="text-xs font-black text-[#E07A5F] cursor-pointer">Отмена</button>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-extrabold text-[#3D405B] mb-1">Название комнаты:</label>
+                            <input id="input-room-name" type="text" maxlength="24" value="Котики вперёд"
+                                class="w-full bg-white border-2 border-[#3D405B] rounded-xl px-3 py-1.5 font-extrabold text-sm text-[#3D405B] outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-extrabold text-[#3D405B] mb-1">Тип комнаты:</label>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <button id="btn-type-open" class="pico-btn py-1.5 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#81B29A] text-white cursor-pointer">🌐 Открытая</button>
+                                <button id="btn-type-closed" class="pico-btn py-1.5 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-white text-[#3D405B] cursor-pointer">🔒 Закрытая</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                        <div id="create-code-wrap" class="hidden">
+                            <label class="block text-xs font-extrabold text-[#3D405B] mb-1">4-значный код входа:</label>
+                            <div class="flex gap-1.5">
+                                <input id="input-create-code" type="text" maxlength="4" inputmode="numeric" value="1234"
+                                    class="flex-1 bg-white border-2 border-[#3D405B] rounded-xl px-3 py-1.5 font-black text-center tracking-widest text-sm text-[#3D405B] outline-none">
+                                <button id="btn-gen-code" class="pico-btn bg-[#F2CC8F] border-2 border-[#3D405B] text-[#3D405B] px-2.5 rounded-xl font-black text-xs cursor-pointer">🎲</button>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-extrabold text-[#3D405B] mb-1">Максимум игроков (1–8):</label>
+                            <div id="create-limit-btns" class="grid grid-cols-8 gap-1"></div>
+                        </div>
+                    </div>
+
+                    <button id="btn-confirm-create" class="pico-btn w-full bg-[#4EA8DE] border-2 border-[#3D405B] text-white font-black py-2 rounded-xl text-base cursor-pointer">
+                        Создать и войти в лобби
+                    </button>
+                </div>
+
+                <!-- Лобби комнаты -->
+                <div id="multi-view-lobby" class="hidden bg-[#F4EFE6] border-2 border-[#3D405B] rounded-2xl p-3.5 flex flex-col gap-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span id="lobby-type-icon" class="text-lg">🌐</span>
+                                <span id="lobby-room-name" class="font-black text-lg text-[#3D405B]">Название</span>
+                            </div>
+                            <div class="flex items-center gap-2 mt-0.5">
+                                <div id="lobby-code-info" class="text-xs font-black text-[#4EA8DE]">Код комнаты: <span id="lobby-code-val" class="tracking-widest">0000</span></div>
+                                <button id="btn-copy-invite" class="pico-btn bg-white border-2 border-[#3D405B] text-[#3D405B] px-2 py-0.5 rounded-lg text-[11px] font-black cursor-pointer">🔗 Скопировать код</button>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span id="lobby-count-badge" class="bg-white border-2 border-[#3D405B] px-2.5 py-1 rounded-xl text-xs font-black text-[#3D405B]">1 / 4</span>
+                            <button id="btn-leave-lobby" class="pico-btn bg-[#E07A5F] border-2 border-[#3D405B] text-white px-3 py-1 rounded-xl font-black text-xs cursor-pointer">Выйти</button>
+                        </div>
+                    </div>
+
+                    <div id="lobby-players-grid" class="grid grid-cols-4 sm:grid-cols-8 gap-1.5"></div>
+
+                    <div id="lobby-host-controls" class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#3D405B]/15">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-extrabold text-[#3D405B]">Уровень:</span>
+                            <select id="lobby-level-select" class="bg-white border-2 border-[#3D405B] rounded-xl px-2 py-1 text-xs font-black text-[#3D405B] outline-none"></select>
+                        </div>
+                        <button id="btn-lobby-start" class="pico-btn bg-[#81B29A] border-2 border-[#3D405B] text-white font-black px-6 py-2 rounded-xl text-sm cursor-pointer">
+                            ▶ Начать игру
+                        </button>
+                    </div>
+                    <div id="lobby-guest-wait" class="hidden text-center text-xs font-extrabold text-[#3D405B]/70 pt-1 border-t border-[#3D405B]/15">
+                        Ожидание старта от хоста...
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== НАСТРОЙКИ ==================== -->
+        <div id="screen-settings" class="hidden absolute inset-0 bg-[#3D405B]/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-40">
+            <div class="w-full max-w-xl bg-[#FFFDF7] border-4 border-[#3D405B] rounded-3xl p-4 sm:p-5 shadow-2xl flex flex-col max-h-full overflow-y-auto no-scrollbar gap-3">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xl sm:text-2xl font-black text-[#3D405B]">⚙️ Настройки</h2>
+                    <button id="btn-settings-close" class="pico-btn bg-[#81B29A] border-2 border-[#3D405B] text-white px-4 py-1.5 rounded-xl font-black text-xs sm:text-sm cursor-pointer">
+                        ← Назад
+                    </button>
+                </div>
+
+                <!-- Музыка -->
+                <div class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-3 flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <span class="font-black text-sm text-[#3D405B]">🎵 Музыка</span>
+                        <div class="flex items-center gap-2">
+                            <span id="set-music-val" class="text-xs font-black text-[#3D405B]/70 w-9 text-right">50%</span>
+                            <button id="btn-toggle-music" class="pico-btn px-3 py-1 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#81B29A] text-white cursor-pointer">ВКЛ</button>
+                        </div>
+                    </div>
+                    <input id="slider-music" type="range" min="0" max="100" value="50" class="w-full">
+                </div>
+
+                <!-- Звуки (SFX) -->
+                <div class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-3 flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <span class="font-black text-sm text-[#3D405B]">🔊 Звуки (прыжки, кнопки уровня, дверь)</span>
+                        <div class="flex items-center gap-2">
+                            <span id="set-sfx-val" class="text-xs font-black text-[#3D405B]/70 w-9 text-right">80%</span>
+                            <button id="btn-toggle-sfx" class="pico-btn px-3 py-1 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#81B29A] text-white cursor-pointer">ВКЛ</button>
+                        </div>
+                    </div>
+                    <input id="slider-sfx" type="range" min="0" max="100" value="80" class="w-full">
+                </div>
+
+                <!-- Управление: Кнопки / Джойстик, Размер и Прозрачность -->
+                <div class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-3 flex flex-col gap-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-black text-sm text-[#3D405B]">🕹️ Управление</span>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button id="btn-ctrl-buttons" class="pico-btn px-3 py-1 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#FF8C42] text-white cursor-pointer">◀ ▶ Кнопки</button>
+                            <button id="btn-ctrl-joystick" class="pico-btn px-3 py-1 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-white text-[#3D405B] cursor-pointer">🕹️ Джойстик</button>
+                        </div>
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <div class="flex items-center justify-between">
+                            <span class="font-extrabold text-xs text-[#3D405B]/80">Размер кнопок:</span>
+                            <span id="set-scale-val" class="text-xs font-black text-[#3D405B]">100%</span>
+                        </div>
+                        <input id="slider-scale" type="range" min="70" max="150" step="5" value="100" class="w-full">
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <div class="flex items-center justify-between">
+                            <span class="font-extrabold text-xs text-[#3D405B]/80">Прозрачность кнопок:</span>
+                            <span id="set-opacity-val" class="text-xs font-black text-[#3D405B]">85%</span>
+                        </div>
+                        <input id="slider-opacity" type="range" min="20" max="100" value="85" class="w-full">
+                    </div>
+                </div>
+
+                <!-- Вибрация -->
+                <div class="bg-[#F4EFE6] border-2 border-[#3D405B]/20 rounded-2xl p-3 flex items-center justify-between">
+                    <span class="font-black text-sm text-[#3D405B]">📳 Вибрация</span>
+                    <button id="btn-toggle-vib" class="pico-btn px-4 py-1.5 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#81B29A] text-white cursor-pointer">ВКЛ</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== ИГРОВОЙ HUD ==================== -->
+        <div id="hud" class="hidden absolute top-0 left-0 right-0 p-2 sm:p-3 flex items-center justify-between pointer-events-none z-20">
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="btn-hud-menu" class="pico-btn bg-[#FFFDF7]/90 border-2 border-[#3D405B] text-[#3D405B] px-3 py-1 rounded-xl font-black text-xs sm:text-sm cursor-pointer">☰</button>
+                <div class="bg-[#3D405B]/90 text-[#FFFDF7] px-3 py-1 rounded-xl font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow">
+                    <span id="hud-level-num" class="text-[#F2CC8F]">Ур. 1/8</span>
+                    <span class="opacity-40">|</span>
+                    <span id="hud-level-name">Башня</span>
+                </div>
+                <div class="bg-[#FFFDF7]/90 border-2 border-[#3D405B] text-[#3D405B] px-2.5 py-1 rounded-xl font-black text-xs sm:text-sm">
+                    🚪 <span id="hud-door-count">0/2</span>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="btn-hud-reset" title="Заново (R)" class="pico-btn bg-[#E07A5F] border-2 border-[#3D405B] text-white px-3 py-1 rounded-xl font-black text-xs sm:text-sm cursor-pointer">↻</button>
+                <button id="btn-hud-settings" title="Настройки" class="pico-btn bg-[#FFFDF7]/90 border-2 border-[#3D405B] text-[#3D405B] px-2.5 py-1 rounded-xl font-black text-xs sm:text-sm cursor-pointer">⚙️</button>
+                <button id="btn-hud-fs" title="Полный экран" class="pico-btn bg-[#FFFDF7]/90 border-2 border-[#3D405B] text-[#3D405B] px-2.5 py-1 rounded-xl font-black text-xs sm:text-sm cursor-pointer">⛶</button>
+            </div>
+        </div>
+
+        <!-- ==================== СЕНСОРНОЕ УПРАВЛЕНИЕ ==================== -->
+        <div id="touch-controls" class="hidden absolute inset-x-0 bottom-0 px-3 sm:px-5 pb-2 sm:pb-3 flex items-end justify-between pointer-events-none z-20" style="opacity: 0.85; --ctrl-scale: 1;">
+            <!-- Левая часть: строго взаимоисключающие Кнопки ◀ ▶ или Джойстик -->
+            <div class="pointer-events-auto flex items-end">
+                <div id="touch-dpad-wrap" class="flex items-center gap-3">
+                    <button id="btn-touch-left" class="touch-action-btn touch-dpad-btn rounded-2xl flex items-center justify-center font-black">◀</button>
+                    <button id="btn-touch-right" class="touch-action-btn touch-dpad-btn rounded-2xl flex items-center justify-center font-black">▶</button>
+                </div>
+                <div id="joystick-zone" class="ctrl-hidden">
+                    <div id="joystick-knob"></div>
+                </div>
+            </div>
+
+            <!-- Центр: Панель выбора котиков (в одиночной игре при >1 коте) -->
+            <div id="cat-selector-bar" class="flex items-center gap-1.5 bg-[#FFFDF7]/90 border-2 border-[#3D405B] px-2.5 py-1.5 rounded-2xl pointer-events-auto origin-bottom" style="transform: scale(var(--ctrl-scale, 1));"></div>
+
+            <!-- Правая часть: Сменить кота + Прыжок -->
+            <div class="flex items-end gap-3 pointer-events-auto">
+                <button id="btn-touch-switch" class="touch-action-btn touch-switch-btn rounded-2xl flex items-center justify-center font-black">⇄</button>
+                <button id="btn-touch-jump" class="touch-action-btn touch-jump-btn rounded-full flex items-center justify-center font-black !bg-[#81B29A] !text-white">▲</button>
+            </div>
+        </div>
+
+        <!-- Оверлей победы на уровне -->
+        <div id="level-overlay" class="hidden absolute inset-0 bg-[#3D405B]/75 backdrop-blur-xs flex items-center justify-center p-4 z-40">
+            <div class="bg-[#FFFDF7] border-4 border-[#3D405B] rounded-3xl p-6 max-w-md w-full text-center shadow-2xl">
+                <div id="ov-emoji" class="text-5xl mb-2">🎉</div>
+                <h2 id="ov-title" class="text-2xl sm:text-3xl font-black text-[#3D405B] mb-1">Уровень пройден!</h2>
+                <p id="ov-desc" class="text-sm font-bold text-[#3D405B]/80 mb-5">Отличная командная работа!</p>
+                <div class="flex gap-2">
+                    <button id="ov-btn-menu" class="pico-btn bg-[#F4EFE6] border-2 border-[#3D405B] text-[#3D405B] font-black py-2.5 px-4 rounded-2xl cursor-pointer">Меню</button>
+                    <button id="ov-btn-next" class="pico-btn flex-1 bg-[#FF8C42] border-2 border-[#3D405B] text-white font-black text-lg py-2.5 px-6 rounded-2xl cursor-pointer">Следующий уровень ▶</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Модалка ввода 4-значного кода для закрытой комнаты -->
+        <div id="modal-code" class="hidden absolute inset-0 bg-[#3D405B]/70 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+            <div class="bg-[#FFFDF7] border-4 border-[#3D405B] rounded-3xl p-5 max-w-xs w-full text-center shadow-2xl flex flex-col gap-3">
+                <div class="text-3xl">🔒</div>
+                <h3 id="modal-code-title" class="font-black text-lg text-[#3D405B]">Закрытая комната</h3>
+                <p class="text-xs font-bold text-[#3D405B]/70">Введите 4-значный код доступа:</p>
+                <input id="modal-code-input" type="text" maxlength="4" inputmode="numeric" placeholder="0000"
+                    class="w-full text-center tracking-[0.4em] text-2xl font-black bg-[#F4EFE6] border-2 border-[#3D405B] rounded-xl py-2 text-[#3D405B] outline-none">
+                <div class="flex gap-2">
+                    <button id="modal-code-cancel" class="pico-btn flex-1 bg-[#F4EFE6] border-2 border-[#3D405B] text-[#3D405B] font-black py-2 rounded-xl text-sm cursor-pointer">Отмена</button>
+                    <button id="modal-code-ok" class="pico-btn flex-1 bg-[#4EA8DE] border-2 border-[#3D405B] text-white font-black py-2 rounded-xl text-sm cursor-pointer">Войти</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Уведомление-тост -->
+        <div id="toast" class="hidden absolute top-14 left-1/2 -translate-x-1/2 bg-[#3D405B] text-[#FFFDF7] px-4 py-2 rounded-2xl font-extrabold text-sm shadow-lg z-50"></div>
+    </div>
+</div>
+
+<!-- Предупреждение о портретной ориентации -->
+<div id="portrait-warning" class="hidden fixed inset-0 bg-[#2B2D42]/95 text-[#FFFDF7] flex flex-col items-center justify-center p-6 text-center z-50">
+    <div class="text-6xl mb-4 rotate-anim">📱</div>
+    <h2 class="text-2xl font-black mb-2">Поверните устройство горизонтально</h2>
+    <p class="text-sm font-bold text-[#FFFDF7]/75 max-w-xs mb-6">
+        Для удобного управления используйте альбомный формат.
+    </p>
+    <button id="btn-portrait-continue" class="pico-btn bg-[#FF8C42] border-2 border-[#FFFDF7] text-white font-black px-6 py-3 rounded-2xl text-base cursor-pointer">
+        ⛶ На весь экран / Продолжить
+    </button>
+</div>
+
+<!-- ========================================================================= -->
+<!-- ОСНОВНОЙ СИНХРОННЫЙ СКРИПТ ИГРЫ (НЕ ЗАВИСИТ ОТ СЕТИ И ВНЕШНИХ МОДУЛЕЙ)    -->
+<!-- ========================================================================= -->
+<!-- ========================================================================= -->
+<!-- ВСТАВЬТЕ СЮДА КОНФИГ FIREBASE (Project settings → Your apps → Web app)     -->
+<!-- Пока здесь PASTE_..., игра работает как раньше (мультиплеер между вкладками) -->
+<!-- ========================================================================= -->
+<script>
+    window.PICO_FIREBASE_CONFIG = {
+        apiKey: "AIzaSyBP3Z2Czqs6CUGGs4wlw97fmBXrpILTPRs",
+        authDomain: "pico-cat.firebaseapp.com",
+        databaseURL: "https://pico-cat-default-rtdb.europe-west1.firebasedatabase.app",
+        projectId: "pico-cat",
+        appId: "1:131086823749:web:b4bd1efc9cbefae5ee8e2c"
+    };
+</script>
+
+<script>
+(function() {
+    'use strict';
+
+    // -------------------------------------------------------------------------
+    // 1. КОНСТАНТЫ МИРА И ФИЗИКИ (1280 x 720, пол на y = 555)
+    // -------------------------------------------------------------------------
+    const WORLD_W = 1280;
+    const WORLD_H = 720;
+    const FLOOR_Y = 555; // Безопасная нижняя зона 165px под сенсорное управление
+    const CAT_SIZE = 36;
+    const GRAVITY = 0.58;
+    const JUMP_VEL = -12.6;
+    const TRAMPOLINE_VEL = -18.2;
+    const MOVE_SPEED = 4.2;
+    const PUSH_SPEED = 1.9;
+    const FIXED_DT = 1 / 60;
+    const STALE_PLAYER_MS = 12000;
+    const STALE_ROOM_MS = 45000;
+
+    const CAT_COLORS = [
+        { name: 'Оранжевый', hex: '#FF8C42' },
+        { name: 'Голубой',   hex: '#4EA8DE' },
+        { name: 'Розовый',   hex: '#F15BB5' },
+        { name: 'Зелёный',   hex: '#70E000' },
+        { name: 'Фиолетовый',hex: '#9B5DE5' },
+        { name: 'Жёлтый',    hex: '#F4C430' },
+        { name: 'Коралловый',hex: '#E07A5F' },
+        { name: 'Мятный',    hex: '#2EC4B6' }
+    ];
+
+    const COLORS = {
+        bg: '#FFFDF7',
+        grid: '#F4EFE6',
+        platform: '#E07A5F',
+        border: '#3D405B',
+        key: '#F4C430',
+        doorLocked: '#8D99AE',
+        doorOpen: '#2B2D42',
+        btnRed: '#E63946',
+        btnGreen: '#2A9D8F',
+        bridge: '#2A9D8F',
+        lift: '#457B9D',
+        gate: '#E63946',
+        crate: '#D4A373',
+        trampoline: '#9B5DE5'
+    };
+
+    const LEVEL_NAMES = [
+        '1. Башня',
+        '2. Мост',
+        '3. Тяжёлый груз',
+        '4. Лифт',
+        '5. Синхронность',
+        '6. Батуты',
+        '7. На верёвке',
+        '8. Финал'
+    ];
+
+    // -------------------------------------------------------------------------
+    // 2. НАСТРОЙКИ, ВИБРАЦИЯ И АУДИО-ДВИЖОК (Web Audio API)
+    // -------------------------------------------------------------------------
+    const SETTINGS_KEY = 'pico_cats_settings_rtdb_v1';
+    const settings = {
+        musicOn: true,
+        musicVol: 50,
+        sfxOn: true,
+        sfxVol: 80,
+        vibrationOn: true,
+        controlMode: 'buttons', // 'buttons' | 'joystick'
+        controlsOpacity: 85,
+        controlsScale: 100,
+        playerName: 'Котик' + Math.floor(10 + Math.random() * 89),
+        completedLevels: new Set()
+    };
+
+    function loadSavedSettings() {
+        try {
+            const raw = window.localStorage.getItem(SETTINGS_KEY);
+            if (!raw) return;
+            const p = JSON.parse(raw);
+            if (typeof p.musicOn === 'boolean') settings.musicOn = p.musicOn;
+            if (typeof p.musicVol === 'number') settings.musicVol = p.musicVol;
+            if (typeof p.sfxOn === 'boolean') settings.sfxOn = p.sfxOn;
+            if (typeof p.sfxVol === 'number') settings.sfxVol = p.sfxVol;
+            if (typeof p.vibrationOn === 'boolean') settings.vibrationOn = p.vibrationOn;
+            if (p.controlMode === 'buttons' || p.controlMode === 'joystick') settings.controlMode = p.controlMode;
+            if (typeof p.controlsOpacity === 'number') settings.controlsOpacity = Math.min(100, Math.max(20, p.controlsOpacity));
+            if (typeof p.controlsScale === 'number') settings.controlsScale = Math.min(150, Math.max(70, p.controlsScale));
+            if (typeof p.playerName === 'string' && p.playerName.trim()) settings.playerName = p.playerName.trim();
+        } catch (e) {}
+    }
+
+    function saveSettings() {
+        try {
+            window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+                musicOn: settings.musicOn,
+                musicVol: settings.musicVol,
+                sfxOn: settings.sfxOn,
+                sfxVol: settings.sfxVol,
+                vibrationOn: settings.vibrationOn,
+                controlMode: settings.controlMode,
+                controlsOpacity: settings.controlsOpacity,
+                controlsScale: settings.controlsScale,
+                playerName: settings.playerName
+            }));
+        } catch (e) {}
+    }
+
+    // Вибрация срабатывает только при нажатии кнопок меню и элементов управления
+    function vibrate(ms) {
+        if (settings.vibrationOn && navigator.vibrate) {
+            try { navigator.vibrate(ms || 16); } catch (e) {}
+        }
+    }
+
+    class AudioEngine {
+        constructor() {
+            this.ctx = null;
+            this.musicGain = null;
+            this.sfxGain = null;
+            this.mode = 'menu';
+            this.step = 0;
+            this.started = false;
+        }
+        init() {
+            try {
+                if (!this.ctx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (!AC) return;
+                    this.ctx = new AC();
+                    this.musicGain = this.ctx.createGain();
+                    this.sfxGain = this.ctx.createGain();
+                    this.musicGain.connect(this.ctx.destination);
+                    this.sfxGain.connect(this.ctx.destination);
+                    this.applyVolumes();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+                if (!this.started) {
+                    this.started = true;
+                    this.startMusicLoop();
+                }
+            } catch (e) {}
+        }
+        applyVolumes() {
+            if (!this.ctx || !this.musicGain || !this.sfxGain) return;
+            const mVal = settings.musicOn ? (settings.musicVol / 100) * 0.22 : 0;
+            const sVal = settings.sfxOn ? (settings.sfxVol / 100) * 0.35 : 0;
+            this.musicGain.gain.setTargetAtTime(mVal, this.ctx.currentTime, 0.02);
+            this.sfxGain.gain.setTargetAtTime(sVal, this.ctx.currentTime, 0.02);
+        }
+        setMusicMode(m) {
+            if (this.mode !== m) {
+                this.mode = m;
+                this.step = 0;
+            }
+        }
+        startMusicLoop() {
+            const menuSeq = [523.25, 659.25, 783.99, 659.25, 587.33, 739.99, 880.00, 739.99];
+            const gameSeq = [523.25, 0, 659.25, 783.99, 659.25, 587.33, 659.25, 0, 440.00, 523.25, 659.25, 587.33, 523.25, 0, 392.00, 0];
+
+            const tick = () => {
+                if (this.ctx && this.ctx.state === 'running' && settings.musicOn && settings.musicVol > 0) {
+                    const seq = this.mode === 'menu' ? menuSeq : gameSeq;
+                    const freq = seq[this.step % seq.length];
+                    this.step++;
+                    if (freq > 0) {
+                        const osc = this.ctx.createOscillator();
+                        const noteGain = this.ctx.createGain();
+                        osc.type = this.mode === 'menu' ? 'sine' : 'triangle';
+                        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                        const dur = this.mode === 'menu' ? 0.34 : 0.17;
+                        noteGain.gain.setValueAtTime(0.7, this.ctx.currentTime);
+                        noteGain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+                        osc.connect(noteGain);
+                        noteGain.connect(this.musicGain);
+                        osc.start();
+                        osc.stop(this.ctx.currentTime + dur);
+                    }
+                }
+                setTimeout(tick, this.mode === 'menu' ? 400 : 205);
+            };
+            tick();
+        }
+        // Звуки SFX строго для игровых событий: прыжки, кнопки уровня, подбор ключа, открытие двери
+        playSfx(freq, type, dur, slide, delay) {
+            if (!settings.sfxOn || settings.sfxVol === 0) return;
+            this.init();
+            if (!this.ctx || !this.sfxGain) return;
+            const now = this.ctx.currentTime + (delay || 0);
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (slide) osc.frequency.exponentialRampToValueAtTime(slide, now + dur);
+            g.gain.setValueAtTime(0.85, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+            osc.connect(g);
+            g.connect(this.sfxGain);
+            osc.start(now);
+            osc.stop(now + dur);
+        }
+        jump() { this.playSfx(310, 'triangle', 0.13, 570, 0); }
+        boing() { this.playSfx(210, 'sine', 0.22, 760, 0); }
+        levelButton() { this.playSfx(280, 'square', 0.08, 420, 0); }
+        keyPickup() {
+            this.playSfx(660, 'sine', 0.11, 880, 0);
+            this.playSfx(880, 'sine', 0.16, 1175, 0.07);
+        }
+        doorOpen() {
+            this.playSfx(440, 'triangle', 0.12, 660, 0);
+            this.playSfx(660, 'triangle', 0.2, 990, 0.09);
+        }
+        win() {
+            [523, 659, 784, 1046].forEach((f, i) => this.playSfx(f, 'triangle', 0.22, null, i * 0.09));
+        }
+    }
+    const audio = new AudioEngine();
+    window.addEventListener('pointerdown', () => audio.init(), { once: true });
+    window.addEventListener('keydown', () => audio.init(), { once: true });
+
+    // -------------------------------------------------------------------------
+    // 3. 8 ПРОХОДИМЫХ УРОВНЕЙ (БЕЗ ПОДСКАЗОК, ПОЛ y = 555)
+    // -------------------------------------------------------------------------
+    function buildLevel(idx, N) {
+        const floorY = FLOOR_Y;
+        const groundH = WORLD_H - floorY;
+        const spawnRow = (startX, y, step) => {
+            const arr = [];
+            for (let i = 0; i < N; i++) arr.push({ x: startX + i * step, y });
+            return arr;
+        };
+
+        switch (idx) {
+            case 0: { // 1. Башня
+                const ledgeH = N === 1 ? 95 : (N === 2 ? 132 : 164);
+                const ledgeY = floorY - ledgeH;
+                return {
+                    name: 'Башня',
+                    rope: false,
+                    spawns: spawnRow(80, floorY - CAT_SIZE, 46),
+                    platforms: [
+                        { x: 0, y: floorY, w: 1280, h: groundH },
+                        { x: 760, y: ledgeY, w: 520, h: ledgeH }
+                    ],
+                    buttons: [], bridges: [], lifts: [], gates: [], crates: [], trampolines: [],
+                    key: { x: 890, y: ledgeY - 46 },
+                    door: { x: 1140, y: ledgeY - 76, w: 56, h: 76 }
+                };
+            }
+            case 1: { // 2. Мост
+                return {
+                    name: 'Мост',
+                    rope: false,
+                    spawns: spawnRow(60, floorY - CAT_SIZE, 44),
+                    platforms: [
+                        { x: 0, y: floorY, w: 480, h: groundH },
+                        { x: 660, y: floorY, w: 620, h: groundH }
+                    ],
+                    buttons: [
+                        { id: 'b_red', x: 390, y: floorY - 12, w: 54, h: 12, color: COLORS.btnRed, latch: N === 1, target: 'br1' },
+                        { id: 'b_grn', x: 710, y: floorY - 12, w: 54, h: 12, color: COLORS.btnGreen, latch: true, target: 'br1' }
+                    ],
+                    bridges: [{ id: 'br1', x: 480, y: floorY, w: 180, h: 24, active: false }],
+                    lifts: [], gates: [], crates: [], trampolines: [],
+                    key: { x: 930, y: floorY - 46 },
+                    door: { x: 1140, y: floorY - 76, w: 56, h: 76 }
+                };
+            }
+            case 2: { // 3. Тяжёлый груз
+                const weight = Math.min(N, 3);
+                const ledgeY = floorY - 138;
+                return {
+                    name: 'Тяжёлый груз',
+                    rope: false,
+                    spawns: spawnRow(60, floorY - CAT_SIZE, 44),
+                    platforms: [
+                        { x: 0, y: floorY, w: 1280, h: groundH },
+                        { x: 840, y: ledgeY, w: 440, h: 138 }
+                    ],
+                    buttons: [], bridges: [], lifts: [], gates: [],
+                    crates: [{ x: 460, y: floorY - 68, w: 68, h: 68, req: weight }],
+                    trampolines: [],
+                    key: { x: 960, y: ledgeY - 46 },
+                    door: { x: 1150, y: ledgeY - 76, w: 56, h: 76 }
+                };
+            }
+            case 3: { // 4. Лифт
+                const topY = 300;
+                return {
+                    name: 'Лифт',
+                    rope: false,
+                    spawns: spawnRow(60, floorY - CAT_SIZE, 44),
+                    platforms: [
+                        { x: 0, y: floorY, w: 1280, h: groundH },
+                        { x: 740, y: topY, w: 540, h: 32 }
+                    ],
+                    buttons: [
+                        { id: 'b_low', x: 390, y: floorY - 12, w: 54, h: 12, color: COLORS.btnRed, latch: N === 1, target: 'lift1', autoCycle: N === 1 },
+                        { id: 'b_top', x: 780, y: topY - 12, w: 54, h: 12, color: COLORS.btnGreen, latch: true, target: 'lift1', autoCycle: true }
+                    ],
+                    bridges: [],
+                    lifts: [{ id: 'lift1', x: 520, y: floorY - 26, w: 190, h: 26, minY: topY, maxY: floorY - 26, dir: -1, speed: 3.0 }],
+                    gates: [], crates: [], trampolines: [],
+                    key: { x: 950, y: topY - 46 },
+                    door: { x: 1140, y: topY - 76, w: 56, h: 76 }
+                };
+            }
+            case 4: { // 5. Синхронность
+                const count = Math.min(N, 3);
+                const btnDefs = [
+                    { x: 260, y: floorY - 12 },
+                    { x: 470, y: floorY - 82 },
+                    { x: 680, y: floorY - 12 }
+                ];
+                const btns = [];
+                for (let i = 0; i < count; i++) {
+                    btns.push({
+                        id: 'sb' + i, x: btnDefs[i].x, y: btnDefs[i].y, w: 54, h: 12,
+                        color: COLORS.btnRed, latch: false, target: 'gate1', requireAll: true
+                    });
+                }
+                return {
+                    name: 'Синхронность',
+                    rope: false,
+                    spawns: spawnRow(50, floorY - CAT_SIZE, 42),
+                    platforms: [
+                        { x: 0, y: floorY, w: 1280, h: groundH },
+                        { x: 420, y: floorY - 70, w: 154, h: 24 },
+                        { x: 880, y: floorY - 180, w: 400, h: 28 }
+                    ],
+                    buttons: btns, bridges: [], lifts: [],
+                    gates: [{ id: 'gate1', x: 880, y: floorY - 152, w: 28, h: 152, open: false }],
+                    crates: [], trampolines: [],
+                    key: { x: 980, y: floorY - 46 },
+                    door: { x: 1140, y: floorY - 76, w: 56, h: 76 }
+                };
+            }
+            case 5: { // 6. Батуты
+                return {
+                    name: 'Батуты',
+                    rope: false,
+                    spawns: spawnRow(60, floorY - CAT_SIZE, 44),
+                    platforms: [
+                        { x: 0, y: floorY, w: 1280, h: groundH },
+                        { x: 430, y: 365, w: 260, h: 26 },
+                        { x: 810, y: 205, w: 470, h: 28 }
+                    ],
+                    buttons: [], bridges: [], lifts: [], gates: [], crates: [],
+                    trampolines: [
+                        { x: 310, y: floorY - 16, w: 64, h: 16, bounceAnim: 0 },
+                        { x: 600, y: 365 - 16, w: 64, h: 16, bounceAnim: 0 }
+                    ],
+                    key: { x: 930, y: 205 - 46 },
+                    door: { x: 1140, y: 205 - 76, w: 56, h: 76 }
+                };
+            }
+            case 6: { // 7. На верёвке
+                return {
+                    name: 'На верёвке',
+                    rope: N >= 2,
+                    spawns: spawnRow(40, floorY - CAT_SIZE, 38),
+                    platforms: [
+                        { x: 0, y: floorY, w: 380, h: groundH },
+                        { x: 490, y: 505, w: 260, h: WORLD_H - 505 },
+                        { x: 860, y: 455, w: 420, h: WORLD_H - 455 }
+                    ],
+                    buttons: [], bridges: [], lifts: [], gates: [], crates: [], trampolines: [],
+                    key: { x: 960, y: 455 - 46 },
+                    door: { x: 1140, y: 455 - 76, w: 56, h: 76 }
+                };
+            }
+            default: { // 8. Финал
+                const weight = Math.min(N, 2);
+                const keyLedgeY = N >= 2 ? floorY - 132 : floorY - 95;
+                return {
+                    name: 'Финал',
+                    rope: false,
+                    spawns: spawnRow(40, floorY - CAT_SIZE, 40),
+                    platforms: [
+                        { x: 0, y: floorY, w: 540, h: groundH },
+                        { x: 700, y: floorY, w: 580, h: groundH },
+                        { x: 850, y: keyLedgeY, w: 180, h: 24 }
+                    ],
+                    buttons: [{ id: 'bf', x: 455, y: floorY - 12, w: 56, h: 12, color: COLORS.btnRed, latch: true, target: 'brf' }],
+                    bridges: [{ id: 'brf', x: 540, y: floorY, w: 160, h: 24, active: false }],
+                    lifts: [], gates: [],
+                    crates: [{ x: 300, y: floorY - 64, w: 64, h: 64, req: weight }],
+                    trampolines: [],
+                    key: { x: 924, y: keyLedgeY - 46 },
+                    door: { x: 1150, y: floorY - 76, w: 56, h: 76 }
+                };
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. СОСТОЯНИЕ ИГРЫ И ЖИВОЙ ФОН ГЛАВНОГО МЕНЮ
+    // -------------------------------------------------------------------------
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let gameMode = 'menu'; // 'menu' | 'single' | 'online'
+    let isPaused = false;
+    let settingsReturnTo = 'screen-main';
+    let singleCount = 2;
+    let selectedLevelIdx = 0;
+    let numPlayers = 2;
+    let activeCatIdx = 0;
+    let currentLevelIdx = 0;
+    let levelData = null;
+    let levelCompleted = false;
+
+    let cats = [];
+    let menuCats = [];
+    let platforms = [], buttons = [], bridges = [], lifts = [], gates = [], crates = [], trampolines = [];
+    let keyObj = null, doorObj = null, particles = [];
+    let animTime = 0, accumulator = 0;
+
+    const input = {
+        keys: {},
+        joyX: 0,
+        dpadLeft: false,
+        dpadRight: false,
+        touchJump: false
+    };
+
+    function rectOverlap(a, b) {
+        return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function spawnParticles(x, y, color, count) {
+        const n = count || 12;
+        for (let i = 0; i < n; i++) {
+            const a = (Math.PI * 2 * i) / n + Math.random() * 0.4;
+            const s = 2 + Math.random() * 4;
+            particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.5, size: 4 + Math.random() * 4, color, life: 30 });
+        }
+    }
+
+    function createCat(id, x, y, colorIdx, label) {
+        const cIdx = typeof colorIdx === 'number' ? colorIdx : id;
+        return {
+            id, x, y, tx: x, ty: y, w: CAT_SIZE, h: CAT_SIZE,
+            vx: 0, vy: 0, color: CAT_COLORS[cIdx % 8].hex,
+            label: label || String(id + 1),
+            facing: 1, onGround: false, coyote: 0, jumpBuf: 0, jumpHeld: false,
+            scaleX: 1, scaleY: 1, inDoor: false, standingOn: null,
+            bracingDir: 0, blink: 90 + Math.random() * 180,
+            aiDir: Math.random() < 0.5 ? -1 : 1, aiTimer: 30 + Math.random() * 90
+        };
+    }
+
+    // Котики бегают в случайных направлениях и запрыгивают друг другу на головы в пустой комнате
+    function initMenuBackground() {
+        menuCats = [];
+        for (let i = 0; i < 8; i++) {
+            menuCats.push(createCat(i, 160 + i * 130, 560, i, String(i + 1)));
+        }
+    }
+
+    function updateMenuBackground() {
+        const floorY = 630;
+        menuCats.forEach(c => {
+            c.aiTimer--;
+            if (c.aiTimer <= 0) {
+                const r = Math.random();
+                c.aiDir = r < 0.36 ? -1 : (r < 0.72 ? 1 : 0);
+                c.aiTimer = 35 + Math.random() * 95;
+                if (c.onGround && Math.random() < 0.58) {
+                    c.vy = JUMP_VEL * (0.85 + Math.random() * 0.22);
+                    c.onGround = false;
+                    c.scaleX = 0.8; c.scaleY = 1.2;
+                }
+            }
+            c.vx = c.aiDir * 2.5;
+            if (c.aiDir !== 0) c.facing = c.aiDir;
+            c.vy = Math.min(14, c.vy + GRAVITY);
+            c.scaleX += (1 - c.scaleX) * 0.18;
+            c.scaleY += (1 - c.scaleY) * 0.18;
+            c.blink--;
+            if (c.blink < -8) c.blink = 120 + Math.random() * 180;
+        });
+
+        [...menuCats].sort((a, b) => b.y - a.y).forEach(c => {
+            if (c.standingOn) c.x += c.standingOn.vx;
+        });
+
+        menuCats.forEach(c => {
+            c.x += c.vx;
+            if (c.x < 40) { c.x = 40; c.aiDir = 1; }
+            if (c.x + c.w > WORLD_W - 40) { c.x = WORLD_W - 40 - c.w; c.aiDir = -1; }
+            c.onGround = false;
+            c.standingOn = null;
+            c.y += c.vy;
+            if (c.y + c.h >= floorY) {
+                c.y = floorY - c.h;
+                c.vy = 0;
+                c.onGround = true;
+            }
+        });
+
+        for (let i = 0; i < menuCats.length; i++) {
+            const top = menuCats[i];
+            if (top.vy < 0) continue;
+            for (let j = 0; j < menuCats.length; j++) {
+                if (i === j) continue;
+                const bot = menuCats[j];
+                if (rectOverlap(top, bot) && (top.y - top.vy + top.h) <= bot.y + 12) {
+                    top.y = bot.y - top.h;
+                    top.vy = 0;
+                    top.onGround = true;
+                    top.standingOn = bot;
+                }
+            }
+        }
+    }
+
+    function loadLevel(idx, count, onlinePlayers) {
+        currentLevelIdx = idx;
+        numPlayers = typeof count === 'number' ? count : numPlayers;
+        levelCompleted = false;
+        isPaused = false;
+        particles = [];
+        activeCatIdx = 0;
+
+        levelData = buildLevel(idx, numPlayers);
+        if (onlinePlayers && onlinePlayers.length > 0) {
+            cats = levelData.spawns.map((s, i) => {
+                const p = onlinePlayers[i];
+                if (p && p.id === mpState.clientId) mpState.myCatIndex = i;
+                return createCat(i, s.x, s.y, p ? p.colorIndex : i, p ? p.name : String(i + 1));
+            });
+        } else {
+            cats = levelData.spawns.map((s, i) => createCat(i, s.x, s.y, i, String(i + 1)));
+        }
+
+        platforms = levelData.platforms.map(p => ({ ...p }));
+        buttons = levelData.buttons.map(b => ({ ...b, pressed: false, latched: false }));
+        bridges = levelData.bridges.map(br => ({ ...br }));
+        lifts = levelData.lifts.map(l => ({ ...l, prevY: l.y }));
+        gates = levelData.gates.map(g => ({ ...g }));
+        crates = levelData.crates.map(c => ({ ...c }));
+        trampolines = levelData.trampolines.map(t => ({ ...t }));
+
+        keyObj = { x: levelData.key.x, y: levelData.key.y, w: 28, h: 28, carrierId: -1, used: false };
+        doorObj = { ...levelData.door, unlocked: false };
+
+        document.getElementById('level-overlay').classList.add('hidden');
+        updateHUD();
+        buildCatSelectorBar();
+    }
+
+    function getTouchMoveX() {
+        if (settings.controlMode === 'joystick') return Math.abs(input.joyX) > 0.15 ? input.joyX : 0;
+        return (input.dpadRight ? 1 : 0) - (input.dpadLeft ? 1 : 0);
+    }
+
+    function getCatInput(idx) {
+        let moveX = 0, jump = false;
+        const tMove = getTouchMoveX();
+
+        if (gameMode === 'online') {
+            if (idx === mpState.myCatIndex) {
+                const kb = (input.keys['KeyD'] || input.keys['ArrowRight'] ? 1 : 0) - (input.keys['KeyA'] || input.keys['ArrowLeft'] ? 1 : 0);
+                moveX = tMove !== 0 ? tMove : kb;
+                jump = input.keys['KeyW'] || input.keys['ArrowUp'] || input.keys['Space'] || input.touchJump;
+            } else if (cats[idx]) {
+                moveX = cats[idx].remoteMX || 0; // направление, присланное другим игроком
+            }
+            return { moveX, jump };
+        }
+
+        const p2Idx = activeCatIdx === 1 ? 0 : 1;
+        if (idx === activeCatIdx) {
+            const kb = (input.keys['KeyD'] ? 1 : 0) - (input.keys['KeyA'] ? 1 : 0);
+            const kbArrows = numPlayers === 1 ? ((input.keys['ArrowRight'] ? 1 : 0) - (input.keys['ArrowLeft'] ? 1 : 0)) : 0;
+            moveX = tMove !== 0 ? tMove : (kb || kbArrows);
+            jump = input.keys['KeyW'] || input.keys['Space'] || (numPlayers === 1 && input.keys['ArrowUp']) || input.touchJump;
+        } else if (numPlayers >= 2 && idx === p2Idx) {
+            moveX = (input.keys['ArrowRight'] ? 1 : 0) - (input.keys['ArrowLeft'] ? 1 : 0);
+            jump = input.keys['ArrowUp'] || input.keys['ShiftRight'];
+        }
+        return { moveX, jump };
+    }
+
+    function stepGame() {
+        if (isPaused && gameMode === 'single') return;
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.x += p.vx; p.y += p.vy; p.vy += 0.25; p.life--;
+            if (p.life <= 0) particles.splice(i, 1);
+        }
+        if (levelCompleted || !levelData) return;
+
+        // 1. Кнопки уровня
+        buttons.forEach(btn => {
+            const was = btn.pressed || btn.latched;
+            let now = false;
+            const box = { x: btn.x, y: btn.y - 5, w: btn.w, h: btn.h + 5 };
+            for (const c of cats) if (!c.inDoor && rectOverlap(c, box)) now = true;
+            for (const cr of crates) if (rectOverlap(cr, box)) now = true;
+            btn.pressed = now;
+            if (btn.latch && now) btn.latched = true;
+            if (!was && (btn.pressed || btn.latched)) audio.levelButton();
+        });
+
+        // 2. Мосты
+        bridges.forEach(br => {
+            br.active = buttons.some(b => b.target === br.id && (b.pressed || b.latched));
+        });
+
+        // 3. Лифты
+        lifts.forEach(l => {
+            l.prevY = l.y;
+            const rel = buttons.filter(b => b.target === l.id);
+            const auto = rel.some(b => b.autoCycle && (b.pressed || b.latched));
+            const hold = rel.some(b => !b.autoCycle && (b.pressed || b.latched));
+            if (auto) {
+                l.y += l.dir * l.speed;
+                if (l.y <= l.minY) { l.y = l.minY; l.dir = 1; }
+                if (l.y >= l.maxY) { l.y = l.maxY; l.dir = -1; }
+            } else if (hold) {
+                l.y = Math.max(l.minY, l.y - l.speed);
+            } else {
+                l.y = Math.min(l.maxY, l.y + l.speed);
+            }
+            const dy = l.y - l.prevY;
+            if (dy !== 0) {
+                cats.forEach(c => {
+                    if (!c.inDoor && c.x + c.w > l.x && c.x < l.x + l.w && Math.abs((c.y + c.h) - l.prevY) < 7) c.y += dy;
+                });
+            }
+        });
+
+        // 4. Ворота
+        gates.forEach(g => {
+            if (!g.open) {
+                const rel = buttons.filter(b => b.target === g.id);
+                if (rel.length > 0 && rel.every(b => b.pressed || b.latched)) {
+                    g.open = true;
+                    audio.doorOpen();
+                    spawnParticles(g.x + g.w / 2, g.y + g.h / 2, COLORS.gate, 16);
+                }
+            }
+        });
+
+        const solids = [...platforms, ...bridges.filter(b => b.active), ...lifts, ...gates.filter(g => !g.open)];
+
+        // 5. Движение котиков
+        cats.forEach((cat, idx) => {
+            if (cat.inDoor) return;
+            if (gameMode === 'online' && idx !== mpState.myCatIndex) {
+                cat.x += (cat.tx - cat.x) * 0.28;
+                cat.y += (cat.ty - cat.y) * 0.28;
+                return;
+            }
+            const ctrl = getCatInput(idx);
+            if (Math.abs(ctrl.moveX) > 0.1) {
+                cat.vx = ctrl.moveX * MOVE_SPEED;
+                cat.facing = ctrl.moveX > 0 ? 1 : -1;
+            } else {
+                cat.vx *= 0.72;
+                if (Math.abs(cat.vx) < 0.15) cat.vx = 0;
+            }
+
+            if (ctrl.jump && !cat.jumpHeld) cat.jumpBuf = 8;
+            cat.jumpHeld = ctrl.jump;
+            if (cat.jumpBuf > 0) cat.jumpBuf--;
+            if (cat.onGround) cat.coyote = 6;
+            else if (cat.coyote > 0) cat.coyote--;
+
+            if (cat.jumpBuf > 0 && cat.coyote > 0) {
+                cat.vy = JUMP_VEL;
+                cat.onGround = false; cat.coyote = 0; cat.jumpBuf = 0; cat.standingOn = null;
+                cat.scaleX = 0.78; cat.scaleY = 1.24;
+                audio.jump();
+            }
+
+            cat.vy = Math.min(15, cat.vy + GRAVITY);
+            cat.scaleX += (1 - cat.scaleX) * 0.2;
+            cat.scaleY += (1 - cat.scaleY) * 0.2;
+            cat.blink--; if (cat.blink < -8) cat.blink = 120 + Math.random() * 180;
+        });
+
+        // 6. Тяжёлые блоки
+        crates.forEach(cr => {
+            let pushR = 0, pushL = 0;
+            cats.forEach((c, idx) => {
+                if (c.inDoor) return;
+                const ctrl = getCatInput(idx);
+                const want = ctrl.moveX > 0.2 ? 1 : (ctrl.moveX < -0.2 ? -1 : 0);
+                const aligned = c.y + c.h > cr.y + 4 && c.y < cr.y + cr.h - 4;
+                const nearL = aligned && Math.abs((c.x + c.w) - cr.x) <= 7;
+                const nearR = aligned && Math.abs(c.x - (cr.x + cr.w)) <= 7;
+
+                if (gameMode === 'single' && idx === activeCatIdx) {
+                    if (nearL && want === 1) c.bracingDir = 1;
+                    else if (nearR && want === -1) c.bracingDir = -1;
+                    else c.bracingDir = 0;
+                }
+                const eff = (gameMode === 'single' && idx !== activeCatIdx) ? c.bracingDir : want;
+                if (nearL && eff === 1) pushR++;
+                if (nearR && eff === -1) pushL++;
+            });
+
+            const mDir = pushR >= cr.req ? 1 : (pushL >= cr.req ? -1 : 0);
+            if (mDir !== 0) {
+                const dx = mDir * PUSH_SPEED;
+                cr.x = Math.max(0, Math.min(WORLD_W - cr.w, cr.x + dx));
+                for (const s of solids) {
+                    if (rectOverlap(cr, s)) cr.x = mDir > 0 ? s.x - cr.w : s.x + s.w;
+                }
+                cats.forEach((c, idx) => {
+                    if (gameMode === 'single' && idx !== activeCatIdx && c.bracingDir === mDir) c.x += dx;
+                });
+            }
+        });
+
+        const allSolids = [...solids, ...crates];
+
+        [...cats].filter(c => !c.inDoor).sort((a, b) => b.y - a.y).forEach(c => {
+            if (c.standingOn && !c.standingOn.inDoor) c.x += c.standingOn.vx;
+        });
+
+        cats.forEach((c, idx) => {
+            if (c.inDoor || (gameMode === 'online' && idx !== mpState.myCatIndex)) return;
+            c.x = Math.max(0, Math.min(WORLD_W - c.w, c.x + c.vx));
+            for (const s of allSolids) {
+                if (rectOverlap(c, s)) c.x = c.vx > 0 ? s.x - c.w : s.x + s.w;
+            }
+        });
+
+        for (let i = 0; i < cats.length; i++) {
+            for (let j = i + 1; j < cats.length; j++) {
+                const a = cats[i], b = cats[j];
+                if (a.inDoor || b.inDoor) continue;
+                if (rectOverlap(a, b)) {
+                    const ovY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+                    const ovX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+                    if (ovX < ovY && ovY > 8) {
+                        const push = ovX / 2;
+                        if (a.x < b.x) { a.x -= push; b.x += push; }
+                        else { a.x += push; b.x -= push; }
+                    }
+                }
+            }
+        }
+
+        cats.forEach((c, idx) => {
+            if (c.inDoor || (gameMode === 'online' && idx !== mpState.myCatIndex)) return;
+            const wasGround = c.onGround;
+            c.onGround = false; c.standingOn = null;
+            c.y += c.vy;
+
+            for (const s of allSolids) {
+                if (rectOverlap(c, s)) {
+                    if (c.vy > 0) {
+                        c.y = s.y - c.h; c.vy = 0; c.onGround = true;
+                        if (!wasGround) { c.scaleX = 1.18; c.scaleY = 0.84; }
+                    } else if (c.vy < 0) {
+                        c.y = s.y + s.h; c.vy = 0;
+                    }
+                }
+            }
+
+            trampolines.forEach(tr => {
+                if (tr.bounceAnim > 0) tr.bounceAnim = Math.max(0, tr.bounceAnim - 0.1);
+                if (rectOverlap(c, tr) && c.vy >= 0) {
+                    c.y = tr.y - c.h; c.vy = TRAMPOLINE_VEL; c.onGround = false;
+                    c.scaleX = 0.72; c.scaleY = 1.32; tr.bounceAnim = 1;
+                    audio.boing();
+                    spawnParticles(tr.x + tr.w / 2, tr.y, COLORS.trampoline, 8);
+                }
+            });
+
+            if (c.y > WORLD_H + 60) {
+                const sp = levelData.spawns[idx] || levelData.spawns[0];
+                c.x = sp.x; c.y = sp.y - 20; c.vx = 0; c.vy = 0;
+            }
+        });
+
+        for (let i = 0; i < cats.length; i++) {
+            const top = cats[i];
+            if (top.inDoor || top.vy < 0) continue;
+            for (let j = 0; j < cats.length; j++) {
+                if (i === j) continue;
+                const bot = cats[j];
+                if (bot.inDoor) continue;
+                if (rectOverlap(top, bot) && (top.y - top.vy + top.h) <= bot.y + 14) {
+                    top.y = bot.y - top.h; top.vy = 0; top.onGround = true; top.standingOn = bot;
+                }
+            }
+        }
+
+        if (levelData.rope) {
+            const maxDist = 110;
+            for (let k = 0; k < 3; k++) {
+                for (let i = 0; i < cats.length - 1; i++) {
+                    const a = cats[i], b = cats[i + 1];
+                    if (a.inDoor || b.inDoor) continue;
+                    const dx = (b.x + b.w / 2) - (a.x + a.w / 2);
+                    const dy = (b.y + b.h / 2) - (a.y + a.h / 2);
+                    const d = Math.hypot(dx, dy);
+                    if (d > maxDist) {
+                        const f = (d - maxDist) / d * 0.5;
+                        if (gameMode !== 'online' || i === mpState.myCatIndex) { a.x += dx * f; a.y += dy * f; }
+                        if (gameMode !== 'online' || i + 1 === mpState.myCatIndex) { b.x -= dx * f; b.y -= dy * f; }
+                    }
+                }
+            }
+        }
+
+        // Ключ и Дверь
+        if (!keyObj.used) {
+            if (keyObj.carrierId === -1) {
+                for (const c of cats) {
+                    if (!c.inDoor && rectOverlap(c, keyObj)) {
+                        keyObj.carrierId = c.id;
+                        audio.keyPickup();
+                        spawnParticles(keyObj.x + 14, keyObj.y + 14, COLORS.key, 12);
+                        break;
+                    }
+                }
+            } else {
+                const car = cats[keyObj.carrierId];
+                if (car) {
+                    const tx = car.x + (car.facing === 1 ? -28 : car.w + 4);
+                    const ty = car.y - 6 + Math.sin(animTime * 6) * 4;
+                    keyObj.x += (tx - keyObj.x) * 0.18;
+                    keyObj.y += (ty - keyObj.y) * 0.18;
+                    if (!doorObj.unlocked && rectOverlap(car, doorObj)) {
+                        doorObj.unlocked = true;
+                        keyObj.used = true;
+                        audio.doorOpen();
+                        spawnParticles(doorObj.x + doorObj.w / 2, doorObj.y + doorObj.h / 2, COLORS.key, 20);
+                    }
+                }
+            }
+        }
+
+        if (doorObj.unlocked) {
+            let changed = false;
+            cats.forEach((c, idx) => {
+                if (gameMode === 'online' && idx !== mpState.myCatIndex) return;
+                if (!c.inDoor && rectOverlap(c, doorObj)) {
+                    c.inDoor = true; changed = true;
+                    spawnParticles(doorObj.x + doorObj.w / 2, doorObj.y + doorObj.h / 2, c.color, 10);
+                    if (gameMode === 'single' && idx === activeCatIdx) switchNextCat();
+                }
+            });
+            if (changed) { updateHUD(); buildCatSelectorBar(); }
+
+            if (cats.every(c => c.inDoor)) {
+                levelCompleted = true;
+                settings.completedLevels.add(currentLevelIdx);
+                audio.win();
+                showLevelComplete();
+            }
+        }
+
+        if (gameMode === 'online' && animTime - mpState.lastOnlineSend > 0.065) {
+            mpState.lastOnlineSend = animTime;
+            sendOnlineTick();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. ОТРИСОВКА ХОЛСТА (БЕЗ ПОДСКАЗОК НА УРОВНЯХ)
+    // -------------------------------------------------------------------------
+    function draw() {
+        ctx.clearRect(0, 0, WORLD_W, WORLD_H);
+        ctx.fillStyle = COLORS.bg;
+        ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+        ctx.strokeStyle = COLORS.grid;
+        ctx.lineWidth = 1;
+        for (let x = 0; x < WORLD_W; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD_H); ctx.stroke(); }
+        for (let y = 0; y < WORLD_H; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); ctx.stroke(); }
+
+        if (gameMode === 'menu') {
+            drawBox(0, 630, WORLD_W, 90, COLORS.platform, 0);
+            drawBox(0, 0, 36, WORLD_H, '#E8DFD3', 0);
+            drawBox(WORLD_W - 36, 0, 36, WORLD_H, '#E8DFD3', 0);
+            menuCats.forEach(c => drawCat(c, false, false));
+            return;
+        }
+
+        if (!levelData) return;
+
+        drawDoor(doorObj);
+
+        bridges.forEach(br => {
+            if (br.active) drawBox(br.x, br.y, br.w, br.h, COLORS.bridge, 6);
+            else {
+                ctx.save(); ctx.setLineDash([8, 8]); ctx.strokeStyle = 'rgba(42,157,143,0.45)'; ctx.lineWidth = 3;
+                ctx.strokeRect(br.x, br.y, br.w, br.h); ctx.restore();
+            }
+        });
+
+        lifts.forEach(l => drawBox(l.x, l.y, l.w, l.h, COLORS.lift, 7));
+        gates.forEach(g => { if (!g.open) drawBox(g.x, g.y, g.w, g.h, COLORS.gate, 6); });
+
+        platforms.forEach(p => {
+            drawBox(p.x, p.y, p.w, p.h, COLORS.platform, 7);
+            if (p.y >= FLOOR_Y && p.h > 80) {
+                ctx.fillStyle = 'rgba(61, 64, 91, 0.14)';
+                ctx.fillRect(p.x + 3, p.y + 32, p.w - 6, p.h - 32);
+            }
+        });
+
+        trampolines.forEach(tr => {
+            const st = tr.bounceAnim * 6;
+            drawBox(tr.x, tr.y - st, tr.w, tr.h + st, COLORS.trampoline, 6);
+            ctx.fillStyle = '#FFFDF7'; ctx.fillRect(tr.x + 8, tr.y - st + 3, tr.w - 16, 4);
+        });
+
+        buttons.forEach(btn => {
+            const down = btn.pressed || btn.latched;
+            const h = down ? 5 : btn.h;
+            drawBox(btn.x, btn.y + (btn.h - h), btn.w, h, btn.color, 4);
+        });
+
+        crates.forEach(cr => {
+            drawBox(cr.x, cr.y, cr.w, cr.h, COLORS.crate, 9);
+            ctx.fillStyle = COLORS.border;
+            ctx.font = '900 30px Nunito, sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(cr.req), cr.x + cr.w / 2, cr.y + cr.h / 2 + 2);
+        });
+
+        if (levelData.rope) {
+            ctx.strokeStyle = COLORS.border; ctx.lineWidth = 4; ctx.beginPath();
+            for (let i = 0; i < cats.length - 1; i++) {
+                const a = cats[i], b = cats[i + 1];
+                if (a.inDoor || b.inDoor) continue;
+                ctx.moveTo(a.x + a.w / 2, a.y + a.h / 2); ctx.lineTo(b.x + b.w / 2, b.y + b.h / 2);
+            }
+            ctx.stroke();
+        }
+
+        cats.forEach((cat, idx) => {
+            if (!cat.inDoor) {
+                const active = (gameMode === 'single' && idx === activeCatIdx) || (gameMode === 'online' && idx === mpState.myCatIndex);
+                drawCat(cat, active, true);
+            }
+        });
+
+        if (!keyObj.used) {
+            const bob = keyObj.carrierId === -1 ? Math.sin(animTime * 4) * 5 : 0;
+            drawKey(keyObj.x, keyObj.y + bob);
+        }
+
+        particles.forEach(p => {
+            ctx.globalAlpha = Math.max(0, p.life / 30);
+            ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+    }
+
+    function drawBox(x, y, w, h, fill, r) {
+        ctx.fillStyle = fill; ctx.strokeStyle = COLORS.border; ctx.lineWidth = 3;
+        roundRect(ctx, x, y, w, h, r || 6); ctx.fill(); ctx.stroke();
+    }
+
+    function drawCat(cat, isActive, showLabel) {
+        ctx.save();
+        const cx = cat.x + cat.w / 2, cy = cat.y + cat.h;
+        ctx.translate(cx, cy); ctx.scale(cat.scaleX, cat.scaleY);
+        const w = cat.w, h = cat.h;
+        ctx.fillStyle = cat.color; ctx.strokeStyle = COLORS.border; ctx.lineWidth = 3;
+
+        ctx.beginPath(); ctx.moveTo(-w/2+2,-h+5); ctx.lineTo(-w/2+4,-h-10); ctx.lineTo(-w/2+14,-h+1); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(w/2-2,-h+5); ctx.lineTo(w/2-4,-h-10); ctx.lineTo(w/2-14,-h+1); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+        roundRect(ctx, -w / 2, -h, w, h, 9); ctx.fill(); ctx.stroke();
+
+        const ex = cat.facing * 4.5;
+        ctx.fillStyle = COLORS.border;
+        if (cat.blink < 0) {
+            ctx.fillRect(-8 + ex, -h/2 - 3, 6, 2.5); ctx.fillRect(2 + ex, -h/2 - 3, 6, 2.5);
+        } else {
+            ctx.beginPath(); ctx.arc(-5.5 + ex, -h/2 - 2, 3, 0, Math.PI * 2); ctx.arc(5.5 + ex, -h/2 - 2, 3, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.beginPath(); ctx.arc(ex, -h/2 + 4.5, 2.5, 0, Math.PI); ctx.stroke();
+        ctx.restore();
+
+        if (showLabel) {
+            ctx.fillStyle = COLORS.border; ctx.font = '900 13px Nunito, sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText(cat.label, cx, cat.y - 14);
+        }
+        if (isActive) {
+            const ay = cat.y - 28 + Math.sin(animTime * 7) * 3;
+            ctx.fillStyle = cat.color; ctx.strokeStyle = COLORS.border; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(cx-7,ay-7); ctx.lineTo(cx+7,ay-7); ctx.lineTo(cx,ay+2); ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
+    }
+
+    function drawKey(x, y) {
+        ctx.save(); ctx.translate(x + 14, y + 14);
+        ctx.fillStyle = COLORS.key; ctx.strokeStyle = COLORS.border; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(-6, 0, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(2, 0); ctx.lineTo(16, 0); ctx.moveTo(11, 0); ctx.lineTo(11, 6); ctx.moveTo(16, 0); ctx.lineTo(16, 6); ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawDoor(d) {
+        ctx.fillStyle = d.unlocked ? COLORS.doorOpen : COLORS.doorLocked;
+        ctx.strokeStyle = COLORS.border; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(d.x, d.y + d.h); ctx.lineTo(d.x, d.y + 22);
+        ctx.arc(d.x + d.w / 2, d.y + 22, d.w / 2, Math.PI, 0);
+        ctx.lineTo(d.x + d.w, d.y + d.h); ctx.closePath(); ctx.fill(); ctx.stroke();
+        if (!d.unlocked) {
+            ctx.fillStyle = COLORS.key;
+            ctx.beginPath(); ctx.arc(d.x + d.w / 2, d.y + d.h / 2, 6, 0, Math.PI * 2); ctx.fill();
+            ctx.fillRect(d.x + d.w / 2 - 3, d.y + d.h / 2 + 2, 6, 11);
+        }
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath(); ctx.moveTo(x+r,y); ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+        ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h); ctx.lineTo(x+r,y+h);
+        ctx.quadraticCurveTo(x,y+h,x,y+h-r); ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. ПОЛНЫЙ ЭКРАН, НАСТРОЙКИ И СЕНСОРНОЕ УПРАВЛЕНИЕ
+    // -------------------------------------------------------------------------
+    function isFullscreenActive() {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+    }
+
+    async function toggleFullscreen() {
+        vibrate(15);
+        try {
+            if (!isFullscreenActive()) {
+                const el = document.documentElement;
+                if (el.requestFullscreen) await el.requestFullscreen();
+                else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
+                else if (el.msRequestFullscreen) await el.msRequestFullscreen();
+                if (screen.orientation && screen.orientation.lock) {
+                    screen.orientation.lock('landscape').catch(() => {});
+                }
+            } else {
+                if (document.exitFullscreen) await document.exitFullscreen();
+                else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+                else if (document.msExitFullscreen) await document.msExitFullscreen();
+            }
+        } catch (e) {}
+        updateFullscreenButtons();
+    }
+
+    function updateFullscreenButtons() {
+        const fs = isFullscreenActive();
+        const mainBtn = document.getElementById('btn-main-fs');
+        const hudBtn = document.getElementById('btn-hud-fs');
+        if (mainBtn) mainBtn.textContent = fs ? '✕ Выйти' : '⛶ Полный экран';
+        if (hudBtn) hudBtn.textContent = fs ? '✕' : '⛶';
+    }
+
+    document.addEventListener('fullscreenchange', updateFullscreenButtons);
+    document.addEventListener('webkitfullscreenchange', updateFullscreenButtons);
+
+    function applyControlSettingsUI() {
+        const dpad = document.getElementById('touch-dpad-wrap');
+        const joy = document.getElementById('joystick-zone');
+        const isJoy = settings.controlMode === 'joystick';
+
+        dpad.classList.toggle('ctrl-hidden', isJoy);
+        joy.classList.toggle('ctrl-hidden', !isJoy);
+
+        if (isJoy) {
+            input.dpadLeft = false;
+            input.dpadRight = false;
+            document.getElementById('btn-touch-left').classList.remove('pressed');
+            document.getElementById('btn-touch-right').classList.remove('pressed');
+        } else {
+            input.joyX = 0;
+            const knob = document.getElementById('joystick-knob');
+            if (knob) knob.style.transform = 'translate(0px, 0px)';
+        }
+
+        const tc = document.getElementById('touch-controls');
+        tc.style.opacity = String(settings.controlsOpacity / 100);
+        tc.style.setProperty('--ctrl-scale', String(settings.controlsScale / 100));
+
+        document.getElementById('set-opacity-val').textContent = settings.controlsOpacity + '%';
+        document.getElementById('slider-opacity').value = String(settings.controlsOpacity);
+
+        document.getElementById('set-scale-val').textContent = settings.controlsScale + '%';
+        document.getElementById('slider-scale').value = String(settings.controlsScale);
+
+        const btnB = document.getElementById('btn-ctrl-buttons');
+        const btnJ = document.getElementById('btn-ctrl-joystick');
+        btnB.style.backgroundColor = !isJoy ? '#FF8C42' : '#FFFFFF';
+        btnB.style.color = !isJoy ? '#FFFFFF' : '#3D405B';
+        btnJ.style.backgroundColor = isJoy ? '#FF8C42' : '#FFFFFF';
+        btnJ.style.color = isJoy ? '#FFFFFF' : '#3D405B';
+    }
+
+    function initTouchControls() {
+        const dpadWrap = document.getElementById('touch-dpad-wrap');
+        const btnL = document.getElementById('btn-touch-left');
+        const btnR = document.getElementById('btn-touch-right');
+        let dpadTouchId = null;
+
+        const evalDpadPoint = (x, y) => {
+            if (settings.controlMode !== 'buttons') return;
+            const rl = btnL.getBoundingClientRect();
+            const rr = btnR.getBoundingClientRect();
+            const hitL = x >= rl.left - 12 && x <= rl.right + 6 && y >= rl.top - 12 && y <= rl.bottom + 12;
+            const hitR = x >= rr.left - 6 && x <= rr.right + 12 && y >= rr.top - 12 && y <= rr.bottom + 12;
+            input.dpadLeft = hitL;
+            input.dpadRight = hitR;
+            btnL.classList.toggle('pressed', hitL);
+            btnR.classList.toggle('pressed', hitR);
+        };
+        const clearDpad = () => {
+            dpadTouchId = null; input.dpadLeft = false; input.dpadRight = false;
+            btnL.classList.remove('pressed'); btnR.classList.remove('pressed');
+        };
+
+        dpadWrap.addEventListener('touchstart', e => {
+            e.preventDefault();
+            if (settings.controlMode !== 'buttons') return;
+            if (dpadTouchId === null && e.changedTouches.length > 0) {
+                const t = e.changedTouches[0];
+                dpadTouchId = t.identifier;
+                vibrate(14);
+                evalDpadPoint(t.clientX, t.clientY);
+            }
+        }, { passive: false });
+        window.addEventListener('touchmove', e => {
+            if (dpadTouchId === null) return;
+            for (const t of e.changedTouches) {
+                if (t.identifier === dpadTouchId) { evalDpadPoint(t.clientX, t.clientY); break; }
+            }
+        }, { passive: false });
+        const endDpad = e => {
+            for (const t of e.changedTouches) if (t.identifier === dpadTouchId) clearDpad();
+        };
+        window.addEventListener('touchend', endDpad);
+        window.addEventListener('touchcancel', endDpad);
+
+        btnL.addEventListener('mousedown', () => { if (settings.controlMode === 'buttons') { input.dpadLeft = true; btnL.classList.add('pressed'); } });
+        btnR.addEventListener('mousedown', () => { if (settings.controlMode === 'buttons') { input.dpadRight = true; btnR.classList.add('pressed'); } });
+        window.addEventListener('mouseup', clearDpad);
+
+        const zone = document.getElementById('joystick-zone');
+        const knob = document.getElementById('joystick-knob');
+        let joyTouchId = null, joyMouse = false;
+
+        const updateJoy = (cx, cy) => {
+            if (settings.controlMode !== 'joystick') return;
+            const r = zone.getBoundingClientRect();
+            const maxR = Math.max(20, (r.width - knob.offsetWidth) / 2);
+            let dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+            knob.style.transform = `translate(${dx}px, ${dy}px)`;
+            const nx = dx / maxR;
+            input.joyX = Math.abs(nx) < 0.16 ? 0 : nx;
+        };
+        const resetJoy = () => { joyTouchId = null; joyMouse = false; input.joyX = 0; knob.style.transform = 'translate(0px,0px)'; };
+
+        zone.addEventListener('touchstart', e => {
+            e.preventDefault();
+            if (settings.controlMode !== 'joystick') return;
+            if (joyTouchId === null && e.changedTouches.length > 0) {
+                const t = e.changedTouches[0]; joyTouchId = t.identifier; vibrate(14); updateJoy(t.clientX, t.clientY);
+            }
+        }, { passive: false });
+        window.addEventListener('touchmove', e => {
+            if (joyTouchId === null) return;
+            for (const t of e.changedTouches) if (t.identifier === joyTouchId) { updateJoy(t.clientX, t.clientY); break; }
+        }, { passive: false });
+        const endJoy = e => { for (const t of e.changedTouches) if (t.identifier === joyTouchId) resetJoy(); };
+        window.addEventListener('touchend', endJoy);
+        window.addEventListener('touchcancel', endJoy);
+        zone.addEventListener('mousedown', e => { if (settings.controlMode === 'joystick') { joyMouse = true; updateJoy(e.clientX, e.clientY); } });
+        window.addEventListener('mousemove', e => { if (joyMouse) updateJoy(e.clientX, e.clientY); });
+        window.addEventListener('mouseup', () => { if (joyMouse) resetJoy(); });
+
+        const jumpBtn = document.getElementById('btn-touch-jump');
+        let jumpTouchId = null;
+        jumpBtn.addEventListener('touchstart', e => {
+            e.preventDefault();
+            if (jumpTouchId === null && e.changedTouches.length > 0) {
+                jumpTouchId = e.changedTouches[0].identifier;
+                input.touchJump = true; jumpBtn.classList.add('pressed'); vibrate(16);
+            }
+        }, { passive: false });
+        const endJump = e => {
+            for (const t of e.changedTouches) if (t.identifier === jumpTouchId) {
+                jumpTouchId = null; input.touchJump = false; jumpBtn.classList.remove('pressed');
+            }
+        };
+        jumpBtn.addEventListener('touchend', endJump);
+        jumpBtn.addEventListener('touchcancel', endJump);
+        jumpBtn.addEventListener('mousedown', () => { input.touchJump = true; jumpBtn.classList.add('pressed'); });
+        window.addEventListener('mouseup', () => { input.touchJump = false; jumpBtn.classList.remove('pressed'); });
+
+        document.getElementById('btn-touch-switch').addEventListener('pointerdown', e => {
+            e.preventDefault(); vibrate(16); switchNextCat();
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. МУЛЬТИПЛЕЕР (FIREBASE REALTIME DB + BROADCASTCHANNEL ФОЛЛБЭК)
+    // -------------------------------------------------------------------------
+    function getStableClientId() {
+        try {
+            let id = sessionStorage.getItem('pico_client_id_rtdb');
+            if (!id) {
+                id = 'c_' + Math.random().toString(36).slice(2, 10);
+                sessionStorage.setItem('pico_client_id_rtdb', id);
+            }
+            return id;
+        } catch (e) {
+            return 'c_' + Math.random().toString(36).slice(2, 10);
+        }
+    }
+
+    const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('pico_cats_rooms_rtdb_v1') : null;
+    const mpState = {
+        clientId: getStableClientId(),
+        roomsMap: {},
+        roomFilter: 'all',
+        currentRoomId: null,
+        isHost: false,
+        myCatIndex: 0,
+        lastOnlineSend: 0,
+        lastResetTick: 0,
+        heartbeatTimer: null,
+        remote: null,
+        remotePos: {},      // последние позиции других игроков (из Firebase)
+        levelRemote: null,  // последнее состояние уровня от хоста
+        playerIds: [],      // порядок игроков = индексы котиков
+        lastTickKey: '', lastTickAt: 0, lastLevelKey: '', lastLevelAt: 0
+    };
+
+    function getActivePlayers(playersObj) {
+        const now = Date.now();
+        const active = {};
+        if (!playersObj || typeof playersObj !== 'object') return active;
+        for (const [cid, p] of Object.entries(playersObj)) {
+            if (p && (!p.lastSeen || now - p.lastSeen <= STALE_PLAYER_MS)) {
+                active[cid] = p;
+            }
+        }
+        return active;
+    }
+
+    function isRoomActive(room) {
+        if (!room) return false;
+        const activeCount = Object.keys(getActivePlayers(room.players)).length;
+        if (activeCount === 0) return false;
+        if (room.live) return true;
+        if (room.updatedAt && (Date.now() - room.updatedAt > STALE_ROOM_MS)) return false;
+        return true;
+    }
+
+    if (bc) {
+        bc.onmessage = (ev) => {
+            const msg = ev.data;
+            if (!msg || mpState.remote) return;
+            if (msg.type === 'room_sync' && msg.room) {
+                mpState.roomsMap[msg.room.id] = msg.room;
+                renderRoomsList();
+                if (mpState.currentRoomId === msg.room.id) handleRoomSnapshot(msg.room);
+            } else if (msg.type === 'room_delete' && msg.roomId) {
+                delete mpState.roomsMap[msg.roomId];
+                renderRoomsList();
+            } else if (msg.type === 'request_rooms') {
+                Object.values(mpState.roomsMap).forEach(r => bc.postMessage({ type: 'room_sync', room: r }));
+            }
+        };
+        bc.postMessage({ type: 'request_rooms' });
+    }
+
+    async function forceRefreshRooms(silent) {
+        if (mpState.remote && mpState.remote.refresh) {
+            await mpState.remote.refresh(silent);
+        } else if (bc) {
+            bc.postMessage({ type: 'request_rooms' });
+        }
+        renderRoomsList();
+        if (!silent) showToast('Список комнат обновлён');
+    }
+
+    async function createRoom(name, isPrivate, code, maxPlayers) {
+        await leaveCurrentRoom(true);
+        const id = 'r_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
+        const pName = document.getElementById('input-player-name').value.trim() || settings.playerName;
+        settings.playerName = pName; saveSettings();
+        const roomCode4 = /^\d{4}$/.test(code) ? code : String(Math.floor(1000 + Math.random() * 9000));
+
+        const room = {
+            id, name, isPrivate, code: roomCode4, maxPlayers,
+            levelIdx: 0, status: 'lobby', hostId: mpState.clientId, resetTick: Date.now(), updatedAt: Date.now(),
+            players: {
+                [mpState.clientId]: {
+                    id: mpState.clientId, name: pName, colorIndex: 0,
+                    x: 80, y: FLOOR_Y - CAT_SIZE, facing: 1, inDoor: false, lastSeen: Date.now()
+                }
+            }
+        };
+
+        mpState.currentRoomId = id;
+        mpState.isHost = true;
+        mpState.roomsMap[id] = room;
+
+        if (mpState.remote && mpState.remote.createRoom) {
+            const ok = await mpState.remote.createRoom(room);
+            if (ok === false) {
+                mpState.currentRoomId = null; mpState.isHost = false;
+                delete mpState.roomsMap[id];
+                return;
+            }
+        } else if (bc) {
+            bc.postMessage({ type: 'room_sync', room });
+        }
+        handleRoomSnapshot(room);
+        startHeartbeat();
+    }
+
+    async function joinRoomById(roomId, code) {
+        await leaveCurrentRoom(true);
+        if (mpState.remote && mpState.remote.joinRoom) {
+            await mpState.remote.joinRoom(roomId, code);
+            return;
+        }
+        const room = mpState.roomsMap[roomId];
+        if (!room) { showToast('Комната не найдена'); return; }
+        const active = getActivePlayers(room.players);
+        if (!active[mpState.clientId] && Object.keys(active).length >= room.maxPlayers) {
+            showToast('Комната заполнена!'); return;
+        }
+        let colorIndex = active[mpState.clientId] ? active[mpState.clientId].colorIndex : 0;
+        if (!active[mpState.clientId]) {
+            const used = new Set(Object.values(active).map(p => p.colorIndex));
+            for (let i = 0; i < 8; i++) if (!used.has(i)) { colorIndex = i; break; }
+        }
+        const pName = document.getElementById('input-player-name').value.trim() || settings.playerName;
+        settings.playerName = pName; saveSettings();
+
+        active[mpState.clientId] = {
+            id: mpState.clientId, name: pName, colorIndex,
+            x: 80 + colorIndex * 42, y: FLOOR_Y - CAT_SIZE, facing: 1, inDoor: false, lastSeen: Date.now()
+        };
+        const nextRoom = { ...room, players: active, updatedAt: Date.now(), hostId: active[room.hostId] ? room.hostId : mpState.clientId };
+        mpState.currentRoomId = roomId;
+        mpState.roomsMap[roomId] = nextRoom;
+        if (bc) bc.postMessage({ type: 'room_sync', room: nextRoom });
+        handleRoomSnapshot(nextRoom);
+        startHeartbeat();
+    }
+
+    async function joinRoomByCode(code) {
+        const clean = String(code || '').trim();
+        if (!/^\d{4}$/.test(clean)) { showToast('Введите 4-значный код комнаты'); return; }
+        await forceRefreshRooms(true);
+        if (mpState.remote && mpState.remote.joinByCode) {
+            await leaveCurrentRoom(true);
+            await mpState.remote.joinByCode(clean);
+            return;
+        }
+        const found = Object.values(mpState.roomsMap).find(r => String(r.code) === clean && isRoomActive(r));
+        if (!found) { showToast('Комната с кодом ' + clean + ' не найдена'); return; }
+
+        if (found.isPrivate) {
+            openPrivateCodeModal(found, () => joinRoomById(found.id));
+        } else {
+            await joinRoomById(found.id);
+        }
+    }
+
+    function openPrivateCodeModal(room, onSuccess) {
+        const modal = document.getElementById('modal-code');
+        document.getElementById('modal-code-title').textContent = `🔒 ${room.name}`;
+        const inp = document.getElementById('modal-code-input');
+        inp.value = '';
+        modal.classList.remove('hidden');
+        setTimeout(() => inp.focus(), 50);
+
+        document.getElementById('modal-code-ok').onclick = () => {
+            vibrate(18);
+            const typed = inp.value.trim();
+            if (mpState.remote) {
+                if (!/^\d{4}$/.test(typed)) { showToast('Введите 4-значный код'); return; }
+                modal.classList.add('hidden');
+                onSuccess(typed);
+            } else if (typed === String(room.code)) {
+                modal.classList.add('hidden');
+                onSuccess(typed);
+            } else {
+                showToast('Неверный код доступа!');
+            }
+        };
+    }
+
+    function startHeartbeat() {
+        if (mpState.heartbeatTimer) clearInterval(mpState.heartbeatTimer);
+        mpState.heartbeatTimer = setInterval(() => {
+            if (!mpState.currentRoomId) return;
+            if (mpState.remote && mpState.remote.heartbeat) {
+                mpState.remote.heartbeat(mpState.currentRoomId);
+            } else if (mpState.roomsMap[mpState.currentRoomId]) {
+                const r = mpState.roomsMap[mpState.currentRoomId];
+                if (r.players && r.players[mpState.clientId]) {
+                    r.players[mpState.clientId].lastSeen = Date.now();
+                    r.updatedAt = Date.now();
+                    if (bc) bc.postMessage({ type: 'room_sync', room: r });
+                }
+            }
+        }, 2500);
+    }
+
+    async function leaveCurrentRoom(updateRemote) {
+        if (mpState.heartbeatTimer) { clearInterval(mpState.heartbeatTimer); mpState.heartbeatTimer = null; }
+        const rid = mpState.currentRoomId;
+        mpState.currentRoomId = null;
+        mpState.isHost = false;
+        mpState.remotePos = {};
+        mpState.levelRemote = null;
+        if (!rid || !updateRemote) return;
+
+        if (mpState.remote && mpState.remote.leaveRoom) {
+            await mpState.remote.leaveRoom(rid);
+        } else if (mpState.roomsMap[rid]) {
+            const room = mpState.roomsMap[rid];
+            const active = getActivePlayers(room.players);
+            delete active[mpState.clientId];
+            const rem = Object.keys(active);
+            if (rem.length === 0) {
+                delete mpState.roomsMap[rid];
+                if (bc) bc.postMessage({ type: 'room_delete', roomId: rid });
+            } else {
+                const next = { ...room, players: active, updatedAt: Date.now(), hostId: room.hostId === mpState.clientId ? rem[0] : room.hostId };
+                mpState.roomsMap[rid] = next;
+                if (bc) bc.postMessage({ type: 'room_sync', room: next });
+            }
+        }
+        renderRoomsList();
+    }
+
+    function updateRoomHostProps(patch) {
+        const rid = mpState.currentRoomId;
+        if (!rid || !mpState.isHost) return;
+        const fullPatch = { ...patch, updatedAt: Date.now() };
+        if (mpState.remote && mpState.remote.updateRoom) {
+            mpState.remote.updateRoom(rid, fullPatch);
+        } else if (mpState.roomsMap[rid]) {
+            Object.assign(mpState.roomsMap[rid], fullPatch);
+            if (bc) bc.postMessage({ type: 'room_sync', room: mpState.roomsMap[rid] });
+            handleRoomSnapshot(mpState.roomsMap[rid]);
+        }
+    }
+
+    function toArr(v) {
+        if (Array.isArray(v)) return v;
+        if (v && typeof v === 'object') return Object.keys(v).sort((x, y) => x - y).map(k => v[k]);
+        return [];
+    }
+
+    // Отправка своей позиции (только при изменениях + «пульс» раз в ~0.7 с) и состояния уровня (только хост)
+    function sendOnlineTick() {
+        const rid = mpState.currentRoomId;
+        const me = cats[mpState.myCatIndex];
+        if (!rid || !me) return;
+        const t = performance.now();
+        const mv = getCatInput(mpState.myCatIndex).moveX;
+        const payload = {
+            x: Math.round(me.x), y: Math.round(me.y), facing: me.facing > 0 ? 1 : -1,
+            inDoor: Boolean(me.inDoor), mx: mv > 0.2 ? 1 : (mv < -0.2 ? -1 : 0),
+            k: mpState.lastResetTick || 0, lastSeen: Date.now()
+        };
+        const key = [payload.x, payload.y, payload.facing, payload.inDoor, payload.mx, payload.k].join(',');
+        const sendPos = key !== mpState.lastTickKey || (t - mpState.lastTickAt) > 700;
+        if (sendPos) { mpState.lastTickKey = key; mpState.lastTickAt = t; }
+
+        let levelState = null;
+        if (mpState.isHost && doorObj && keyObj) {
+            const ls = {
+                k: mpState.lastResetTick || 0,
+                doorUnlocked: Boolean(doorObj.unlocked),
+                keyUsed: Boolean(keyObj.used),
+                keyCarrier: typeof keyObj.carrierId === 'number' ? keyObj.carrierId : -1,
+                cratesX: crates.map(c => Math.round(c.x)),
+                gatesOpen: gates.map(g => Boolean(g.open)),
+                liftsY: lifts.map(l => Math.round(l.y)),
+                liftsDir: lifts.map(l => (l.dir < 0 ? -1 : 1)),
+                btnLatched: buttons.map(b => Boolean(b.latched))
+            };
+            const lk = JSON.stringify(ls);
+            if (lk !== mpState.lastLevelKey || (t - mpState.lastLevelAt) > 1500) {
+                mpState.lastLevelKey = lk; mpState.lastLevelAt = t; levelState = ls;
+            }
+        }
+        if (!sendPos && !levelState) return;
+
+        if (mpState.remote && mpState.remote.syncTick) {
+            mpState.remote.syncTick(rid, sendPos ? payload : null, levelState);
+        } else if (mpState.roomsMap[rid]) {
+            const r = mpState.roomsMap[rid];
+            if (r.players && r.players[mpState.clientId]) {
+                if (sendPos) Object.assign(r.players[mpState.clientId], payload);
+                r.updatedAt = Date.now();
+                if (levelState) r.levelState = levelState;
+                if (bc) bc.postMessage({ type: 'room_sync', room: r });
+            }
+        }
+    }
+
+    // Состояние уровня от хоста (гости подстраиваются под него; всё монотонное, чтобы не было «дёрганья»)
+    function applyLevelState(st) {
+        if (!st || mpState.isHost || gameMode !== 'online' || !levelData) return;
+        if ((st.k || 0) !== (mpState.lastResetTick || 0)) return;
+        if (st.doorUnlocked && doorObj) doorObj.unlocked = true;
+        if (keyObj) {
+            if (st.keyUsed) keyObj.used = true;
+            if (typeof st.keyCarrier === 'number' && st.keyCarrier !== -1) keyObj.carrierId = st.keyCarrier;
+        }
+        toArr(st.cratesX).forEach((cx, i) => {
+            const c = crates[i];
+            if (c && typeof cx === 'number') c.x = Math.abs(cx - c.x) > 24 ? cx : c.x + (cx - c.x) * 0.5;
+        });
+        toArr(st.gatesOpen).forEach((op, i) => { if (op && gates[i]) gates[i].open = true; });
+        const ly = toArr(st.liftsY), ld = toArr(st.liftsDir);
+        lifts.forEach((l, i) => {
+            if (typeof ly[i] === 'number') {
+                const d = ly[i] - l.y;
+                l.y = Math.abs(d) > 30 ? ly[i] : l.y + d * 0.5;
+            }
+            if (ld[i] === 1 || ld[i] === -1) l.dir = ld[i];
+        });
+        toArr(st.btnLatched).forEach((v, i) => { if (v && buttons[i]) buttons[i].latched = true; });
+        updateHUD();
+    }
+
+    // Позиции других игроков -> цели интерполяции их котиков
+    function applyRemotePositions(playerList) {
+        if (gameMode !== 'online') return;
+        let doorChanged = false;
+        playerList.forEach((p, idx) => {
+            if (p.id === mpState.clientId || !cats[idx]) return;
+            const rp = mpState.remotePos[p.id] || p;
+            if (typeof rp.x !== 'number' || typeof rp.y !== 'number' || isNaN(rp.x) || isNaN(rp.y)) return;
+            if (rp.k !== undefined && (rp.k || 0) !== (mpState.lastResetTick || 0)) return; // пакет от прошлого запуска уровня
+            const c = cats[idx];
+            c.tx = rp.x; c.ty = rp.y;
+            c.facing = rp.facing === -1 ? -1 : 1;
+            c.remoteMX = rp.mx || 0;
+            if (rp.inDoor && !c.inDoor) { c.inDoor = true; doorChanged = true; }
+        });
+        if (doorChanged) { updateHUD(); }
+    }
+
+    function onRemotePos(uid, v) {
+        if (!v || typeof v !== 'object') return;
+        mpState.remotePos[uid] = {
+            x: Number(v.x), y: Number(v.y), facing: v.f === -1 ? -1 : 1,
+            inDoor: v.d === 1 || v.d === true, mx: Number(v.m) || 0, k: Number(v.k) || 0
+        };
+        if (gameMode === 'online') applyRemotePositions(mpState.playerIds.map(id => ({ id })));
+    }
+
+    function onRemotePosRemoved(uid) { delete mpState.remotePos[uid]; }
+
+    function onLevelState(st) {
+        mpState.levelRemote = st && typeof st === 'object' ? st : null;
+        if (mpState.levelRemote) applyLevelState(mpState.levelRemote);
+    }
+
+    function handleRoomClosed(silent) {
+        mpState.remotePos = {}; mpState.levelRemote = null;
+        if (!silent) showToast('Комната закрыта');
+        showScreen('screen-multi');
+        document.getElementById('multi-view-lobby').classList.add('hidden');
+        document.getElementById('multi-view-create').classList.add('hidden');
+        document.getElementById('multi-view-list').classList.remove('hidden');
+        renderRoomsList();
+    }
+
+    function handleRoomSnapshot(room) {
+        if (!room) return;
+        const active = getActivePlayers(room.players);
+        const playerList = Object.values(active).sort((a, b) => a.colorIndex - b.colorIndex);
+        mpState.isHost = room.hostId === mpState.clientId;
+        mpState.playerIds = playerList.map(p => p.id);
+
+        if (gameMode === 'menu') {
+            document.getElementById('multi-view-list').classList.add('hidden');
+            document.getElementById('multi-view-create').classList.add('hidden');
+            document.getElementById('multi-view-lobby').classList.remove('hidden');
+
+            document.getElementById('lobby-type-icon').textContent = room.isPrivate ? '🔒' : '🌐';
+            document.getElementById('lobby-room-name').textContent = room.name;
+            document.getElementById('lobby-code-val').textContent = room.code || '----';
+            document.getElementById('lobby-count-badge').textContent = `${playerList.length} / ${room.maxPlayers}`;
+            document.getElementById('lobby-host-controls').classList.toggle('hidden', !mpState.isHost);
+            document.getElementById('lobby-guest-wait').classList.toggle('hidden', mpState.isHost);
+            if (!mpState.isHost) document.getElementById('lobby-level-select').value = String(room.levelIdx || 0);
+
+            const grid = document.getElementById('lobby-players-grid');
+            grid.innerHTML = '';
+            for (let i = 0; i < room.maxPlayers; i++) {
+                const p = playerList[i];
+                const el = document.createElement('div');
+                el.className = 'rounded-xl border-2 border-[#3D405B] p-1.5 text-center font-black text-[11px] truncate';
+                el.style.backgroundColor = p ? CAT_COLORS[p.colorIndex % 8].hex : '#FFFDF7';
+                el.style.color = p ? '#FFFDF7' : '#8D99AE';
+                el.textContent = p ? (p.id === room.hostId ? '👑 ' : '') + p.name : 'Пусто';
+                grid.appendChild(el);
+            }
+        }
+
+        if (room.status === 'playing') {
+            const needLoad = gameMode !== 'online' || room.levelIdx !== currentLevelIdx || room.resetTick !== mpState.lastResetTick || cats.length !== Math.max(1, playerList.length);
+            if (needLoad) {
+                mpState.lastResetTick = room.resetTick || 0;
+                mpState.lastTickKey = ''; mpState.lastLevelKey = '';
+                gameMode = 'online';
+                showScreen('game');
+                loadLevel(room.levelIdx || 0, Math.max(1, playerList.length), playerList);
+            }
+            playerList.forEach((p, idx) => { if (p.id === mpState.clientId) mpState.myCatIndex = idx; });
+            applyRemotePositions(playerList);
+            if (room.levelState) applyLevelState(room.levelState);
+            else if (mpState.levelRemote) applyLevelState(mpState.levelRemote);
+        }
+    }
+
+    // Мост для модуля Firebase Realtime Database
+    window.PicoMP = {
+        state: mpState,
+        getActivePlayers,
+        isRoomActive,
+        renderRoomsList: () => renderRoomsList(),
+        handleRoomSnapshot,
+        leaveCurrentRoom,
+        startHeartbeat,
+        showToast: (m) => showToast(m),
+        getPlayerName: () => {
+            const el = document.getElementById('input-player-name');
+            const n = (((el && el.value) || settings.playerName || 'Котик') + '').trim().slice(0, 14) || 'Котик';
+            settings.playerName = n; saveSettings();
+            return n;
+        },
+        onRemotePos, onRemotePosRemoved, onLevelState,
+        onRoomClosed: (silent) => handleRoomClosed(silent)
+    };
+
+    window.addEventListener('beforeunload', () => leaveCurrentRoom(true));
+    window.addEventListener('pagehide', () => leaveCurrentRoom(true));
+
+    // -------------------------------------------------------------------------
+    // 8. ИНТЕРФЕЙС, ЭКРАНЫ И СОБЫТИЯ
+    // -------------------------------------------------------------------------
+    function showToast(msg) {
+        const t = document.getElementById('toast');
+        t.textContent = msg; t.classList.remove('hidden');
+        clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 2300);
+    }
+
+    function showScreen(id) {
+        ['screen-main', 'screen-single', 'screen-multi', 'screen-settings', 'hud', 'touch-controls', 'level-overlay'].forEach(s => {
+            document.getElementById(s).classList.add('hidden');
+        });
+        if (id === 'game') {
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('touch-controls').classList.remove('hidden');
+            audio.setMusicMode('game');
+        } else {
+            if (id !== 'screen-settings') gameMode = 'menu';
+            document.getElementById(id).classList.remove('hidden');
+            audio.setMusicMode('menu');
+        }
+    }
+
+    function openSettings(fromGame) {
+        vibrate(16);
+        settingsReturnTo = fromGame ? 'game' : 'screen-main';
+        document.getElementById('btn-settings-close').textContent = fromGame ? 'Продолжить ▶' : '← Назад';
+        if (fromGame && gameMode === 'single') isPaused = true;
+        document.getElementById('screen-settings').classList.remove('hidden');
+    }
+
+    function closeSettings() {
+        vibrate(15);
+        document.getElementById('screen-settings').classList.add('hidden');
+        if (settingsReturnTo === 'game') {
+            isPaused = false;
+        } else {
+            showScreen('screen-main');
+        }
+    }
+
+    function updateHUD() {
+        document.getElementById('hud-level-num').textContent = `Ур. ${currentLevelIdx + 1}/8`;
+        document.getElementById('hud-level-name').textContent = levelData ? levelData.name : '';
+        document.getElementById('hud-door-count').textContent = `${cats.filter(c => c.inDoor).length}/${numPlayers}`;
+    }
+
+    function buildCatSelectorBar() {
+        const bar = document.getElementById('cat-selector-bar');
+        const sw = document.getElementById('btn-touch-switch');
+        if (gameMode !== 'single' || numPlayers <= 1) {
+            bar.classList.add('hidden'); sw.classList.add('hidden'); return;
+        }
+        bar.classList.remove('hidden'); sw.classList.remove('hidden');
+        bar.innerHTML = '';
+        cats.forEach((c, i) => {
+            const b = document.createElement('button');
+            b.className = 'w-7 h-7 sm:w-8 sm:h-8 rounded-xl border-2 border-[#3D405B] font-black text-xs text-white flex items-center justify-center cursor-pointer';
+            b.style.backgroundColor = c.color;
+            b.style.opacity = c.inDoor ? '0.35' : '1';
+            b.style.transform = i === activeCatIdx ? 'scale(1.16) translateY(-2px)' : 'scale(0.95)';
+            b.textContent = i + 1;
+            b.addEventListener('pointerdown', e => {
+                e.preventDefault(); vibrate(15);
+                if (!c.inDoor) { activeCatIdx = i; buildCatSelectorBar(); }
+            });
+            bar.appendChild(b);
+        });
+    }
+
+    function switchNextCat() {
+        if (gameMode !== 'single' || numPlayers <= 1) return;
+        for (let s = 1; s <= numPlayers; s++) {
+            const n = (activeCatIdx + s) % numPlayers;
+            if (!cats[n].inDoor) { activeCatIdx = n; buildCatSelectorBar(); break; }
+        }
+    }
+
+    function showLevelComplete() {
+        const isLast = currentLevelIdx >= 7;
+        document.getElementById('ov-emoji').textContent = isLast ? '🏆' : '🎉';
+        document.getElementById('ov-title').textContent = isLast ? 'Все 8 уровней пройдены!' : 'Уровень пройден!';
+        document.getElementById('ov-desc').textContent = isLast ? 'Поздравляем!' : `«${levelData.name}» пройден!`;
+        const nextBtn = document.getElementById('ov-btn-next');
+        nextBtn.textContent = isLast ? 'Играть сначала' : 'Следующий уровень ▶';
+        const guestOnline = gameMode === 'online' && !mpState.isHost;
+        nextBtn.disabled = guestOnline;
+        nextBtn.style.opacity = guestOnline ? '0.55' : '1';
+        if (guestOnline) nextBtn.textContent = 'Ждём хозяина комнаты…';
+        nextBtn.onclick = () => {
+            if (nextBtn.disabled) return;
+            vibrate(20);
+            const nextIdx = isLast ? 0 : currentLevelIdx + 1;
+            if (gameMode === 'online' && mpState.isHost && mpState.currentRoomId) {
+                updateRoomHostProps({ levelIdx: nextIdx, resetTick: Date.now() });
+            } else {
+                loadLevel(nextIdx, numPlayers);
+            }
+        };
+        document.getElementById('level-overlay').classList.remove('hidden');
+    }
+
+    function escapeHtml(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    function renderRoomsList() {
+        const box = document.getElementById('rooms-list-container');
+        if (!box) return;
+        box.innerHTML = '';
+        const list = Object.values(mpState.roomsMap).filter(r => {
+            if (!isRoomActive(r)) return false;
+            if (mpState.roomFilter === 'open') return !r.isPrivate;
+            if (mpState.roomFilter === 'closed') return r.isPrivate;
+            return true;
+        });
+
+        if (list.length === 0) {
+            box.innerHTML = '<div class="text-center text-xs font-bold text-[#3D405B]/60 py-6">Активных комнат пока нет. Создайте свою!</div>';
+            return;
+        }
+
+        list.forEach(r => {
+            const pCount = Object.keys(getActivePlayers(r.players)).length;
+            const row = document.createElement('div');
+            row.className = 'bg-white border-2 border-[#3D405B]/25 rounded-xl px-3 py-2 flex items-center justify-between gap-2';
+            row.innerHTML = `
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-base">${r.isPrivate ? '🔒' : '🌐'}</span>
+                    <div class="truncate">
+                        <div class="font-black text-sm text-[#3D405B] truncate">${escapeHtml(r.name)}</div>
+                        <div class="text-[11px] font-bold text-[#3D405B]/60">${r.status === 'playing' ? 'В игре' : 'В лобби'} • ${pCount}/${r.maxPlayers}</div>
+                    </div>
+                </div>
+                <button class="pico-btn bg-[#81B29A] border-2 border-[#3D405B] text-white font-black text-xs px-3 py-1.5 rounded-xl cursor-pointer">Войти</button>
+            `;
+            row.querySelector('button').onclick = () => {
+                vibrate(18);
+                if (r.isPrivate) {
+                    openPrivateCodeModal(r, (code) => joinRoomById(r.id, code));
+                } else {
+                    joinRoomById(r.id);
+                }
+            };
+            box.appendChild(row);
+        });
+    }
+
+    function initUI() {
+        const renderSingleUI = () => {
+            const cBox = document.getElementById('single-count-btns');
+            cBox.innerHTML = '';
+            document.getElementById('single-count-label').textContent = singleCount === 1 ? '1 кот' : (singleCount <= 4 ? `${singleCount} кота` : `${singleCount} котов`);
+            for (let i = 1; i <= 8; i++) {
+                const b = document.createElement('button');
+                b.className = 'pico-btn py-1.5 rounded-xl border-2 border-[#3D405B] font-black text-sm cursor-pointer';
+                b.style.backgroundColor = i <= singleCount ? CAT_COLORS[i - 1].hex : '#FFFDF7';
+                b.style.color = i <= singleCount ? '#FFFDF7' : '#3D405B';
+                b.textContent = i;
+                b.onclick = () => { vibrate(14); singleCount = i; renderSingleUI(); };
+                cBox.appendChild(b);
+            }
+            const lBox = document.getElementById('single-level-grid');
+            lBox.innerHTML = '';
+            LEVEL_NAMES.forEach((name, i) => {
+                const done = settings.completedLevels.has(i);
+                const b = document.createElement('button');
+                b.className = 'pico-btn px-2.5 py-2 rounded-xl border-2 border-[#3D405B] font-extrabold text-xs text-left truncate cursor-pointer';
+                b.style.backgroundColor = i === selectedLevelIdx ? '#FF8C42' : '#FFFDF7';
+                b.style.color = i === selectedLevelIdx ? '#FFFDF7' : '#3D405B';
+                b.textContent = (done ? '✓ ' : '') + name;
+                b.onclick = () => { vibrate(14); selectedLevelIdx = i; renderSingleUI(); };
+                lBox.appendChild(b);
+            });
+        };
+
+        document.getElementById('btn-go-single').onclick = () => { vibrate(18); renderSingleUI(); showScreen('screen-single'); };
+        document.getElementById('btn-go-multi').onclick = () => { vibrate(18); forceRefreshRooms(true); showScreen('screen-multi'); };
+        document.getElementById('btn-go-settings').onclick = () => openSettings(false);
+        document.querySelectorAll('[data-back-main]').forEach(b => b.onclick = () => { vibrate(15); showScreen('screen-main'); });
+
+        document.getElementById('btn-multi-back').onclick = async () => {
+            vibrate(15);
+            await leaveCurrentRoom(true);
+            document.getElementById('multi-view-lobby').classList.add('hidden');
+            document.getElementById('multi-view-create').classList.add('hidden');
+            document.getElementById('multi-view-list').classList.remove('hidden');
+            showScreen('screen-main');
+        };
+
+        document.getElementById('btn-start-single').onclick = () => {
+            vibrate(22);
+            gameMode = 'single';
+            showScreen('game');
+            loadLevel(selectedLevelIdx, singleCount);
+        };
+
+        document.getElementById('input-player-name').value = settings.playerName;
+        document.querySelectorAll('.room-filter-btn').forEach(b => {
+            b.onclick = () => {
+                vibrate(14);
+                mpState.roomFilter = b.getAttribute('data-room-filter');
+                document.querySelectorAll('.room-filter-btn').forEach(x => {
+                    const act = x === b;
+                    x.style.backgroundColor = act ? '#3D405B' : '#FFFDF7';
+                    x.style.color = act ? '#FFFDF7' : '#3D405B';
+                });
+                renderRoomsList();
+            };
+        });
+        document.getElementById('btn-refresh-rooms').onclick = () => { vibrate(14); forceRefreshRooms(false); };
+        document.getElementById('btn-quick-join').onclick = () => { vibrate(18); joinRoomByCode(document.getElementById('input-quick-code').value); };
+        document.getElementById('btn-copy-invite').onclick = () => {
+            vibrate(14);
+            const room = mpState.currentRoomId ? mpState.roomsMap[mpState.currentRoomId] : null;
+            const code = room ? room.code : '';
+            if (!code) return;
+            const ta = document.createElement('textarea');
+            ta.value = code;
+            document.body.appendChild(ta); ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('Код комнаты ' + code + ' скопирован!');
+        };
+
+        let createPrivate = false, createLimit = 4;
+        const renderCreateLimit = () => {
+            const box = document.getElementById('create-limit-btns');
+            box.innerHTML = '';
+            for (let i = 1; i <= 8; i++) {
+                const b = document.createElement('button');
+                b.className = 'py-1 rounded-lg border-2 border-[#3D405B] font-black text-xs cursor-pointer';
+                b.style.backgroundColor = i === createLimit ? '#4EA8DE' : '#FFFDF7';
+                b.style.color = i === createLimit ? '#FFFDF7' : '#3D405B';
+                b.textContent = i;
+                b.onclick = () => { vibrate(12); createLimit = i; renderCreateLimit(); };
+                box.appendChild(b);
+            }
+        };
+        renderCreateLimit();
+
+        const selLvl = document.getElementById('lobby-level-select');
+        LEVEL_NAMES.forEach((n, i) => { const o = document.createElement('option'); o.value = i; o.textContent = n; selLvl.appendChild(o); });
+        selLvl.onchange = () => {
+            if (mpState.isHost && mpState.currentRoomId) {
+                updateRoomHostProps({ levelIdx: Number(selLvl.value) || 0 });
+            }
+        };
+
+        document.getElementById('btn-open-create').onclick = () => {
+            vibrate(16);
+            document.getElementById('multi-view-list').classList.add('hidden');
+            document.getElementById('multi-view-create').classList.remove('hidden');
+        };
+        document.getElementById('btn-cancel-create').onclick = () => {
+            vibrate(14);
+            document.getElementById('multi-view-create').classList.add('hidden');
+            document.getElementById('multi-view-list').classList.remove('hidden');
+        };
+        document.getElementById('btn-type-open').onclick = () => {
+            vibrate(14); createPrivate = false;
+            document.getElementById('btn-type-open').className = 'pico-btn py-1.5 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#81B29A] text-white cursor-pointer';
+            document.getElementById('btn-type-closed').className = 'pico-btn py-1.5 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-white text-[#3D405B] cursor-pointer';
+            document.getElementById('create-code-wrap').classList.add('hidden');
+        };
+        document.getElementById('btn-type-closed').onclick = () => {
+            vibrate(14); createPrivate = true;
+            document.getElementById('btn-type-closed').className = 'pico-btn py-1.5 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-[#E07A5F] text-white cursor-pointer';
+            document.getElementById('btn-type-open').className = 'pico-btn py-1.5 rounded-xl border-2 border-[#3D405B] font-black text-xs bg-white text-[#3D405B] cursor-pointer';
+            document.getElementById('create-code-wrap').classList.remove('hidden');
+        };
+        document.getElementById('btn-gen-code').onclick = () => {
+            vibrate(14);
+            document.getElementById('input-create-code').value = String(Math.floor(1000 + Math.random() * 9000));
+        };
+        document.getElementById('btn-confirm-create').onclick = () => {
+            vibrate(20);
+            const rName = document.getElementById('input-room-name').value.trim() || 'Комната котиков';
+            const code = createPrivate ? (document.getElementById('input-create-code').value.trim() || '1234') : '';
+            createRoom(rName, createPrivate, code, createLimit);
+        };
+        document.getElementById('btn-leave-lobby').onclick = async () => {
+            vibrate(16);
+            await leaveCurrentRoom(true);
+            document.getElementById('multi-view-lobby').classList.add('hidden');
+            document.getElementById('multi-view-list').classList.remove('hidden');
+        };
+        document.getElementById('btn-lobby-start').onclick = () => {
+            vibrate(22);
+            if (!mpState.isHost || !mpState.currentRoomId) return;
+            updateRoomHostProps({ status: 'playing', levelIdx: Number(selLvl.value) || 0, resetTick: Date.now() });
+        };
+        document.getElementById('modal-code-cancel').onclick = () => { vibrate(14); document.getElementById('modal-code').classList.add('hidden'); };
+
+        // Настройки
+        const syncToggle = (btn, on) => {
+            btn.textContent = on ? 'ВКЛ' : 'ВЫКЛ';
+            btn.style.backgroundColor = on ? '#81B29A' : '#E07A5F';
+        };
+        const slMusic = document.getElementById('slider-music');
+        const slSfx = document.getElementById('slider-sfx');
+        const slOp = document.getElementById('slider-opacity');
+        const slScale = document.getElementById('slider-scale');
+
+        slMusic.value = String(settings.musicVol);
+        document.getElementById('set-music-val').textContent = settings.musicVol + '%';
+        syncToggle(document.getElementById('btn-toggle-music'), settings.musicOn);
+
+        slSfx.value = String(settings.sfxVol);
+        document.getElementById('set-sfx-val').textContent = settings.sfxVol + '%';
+        syncToggle(document.getElementById('btn-toggle-sfx'), settings.sfxOn);
+        syncToggle(document.getElementById('btn-toggle-vib'), settings.vibrationOn);
+        applyControlSettingsUI();
+
+        const onMusicChange = () => {
+            audio.init();
+            settings.musicVol = Number(slMusic.value);
+            document.getElementById('set-music-val').textContent = settings.musicVol + '%';
+            audio.applyVolumes();
+            saveSettings();
+        };
+        slMusic.addEventListener('input', onMusicChange);
+        slMusic.addEventListener('change', onMusicChange);
+
+        document.getElementById('btn-toggle-music').onclick = e => {
+            audio.init(); vibrate(15);
+            settings.musicOn = !settings.musicOn;
+            syncToggle(e.target, settings.musicOn);
+            audio.applyVolumes(); saveSettings();
+        };
+
+        const onSfxChange = () => {
+            audio.init();
+            settings.sfxVol = Number(slSfx.value);
+            document.getElementById('set-sfx-val').textContent = settings.sfxVol + '%';
+            audio.applyVolumes();
+            saveSettings();
+        };
+        slSfx.addEventListener('input', onSfxChange);
+        slSfx.addEventListener('change', onSfxChange);
+
+        document.getElementById('btn-toggle-sfx').onclick = e => {
+            audio.init(); vibrate(15);
+            settings.sfxOn = !settings.sfxOn;
+            syncToggle(e.target, settings.sfxOn);
+            audio.applyVolumes(); saveSettings();
+        };
+
+        document.getElementById('btn-ctrl-buttons').onclick = () => {
+            vibrate(15); settings.controlMode = 'buttons'; applyControlSettingsUI(); saveSettings();
+        };
+        document.getElementById('btn-ctrl-joystick').onclick = () => {
+            vibrate(15); settings.controlMode = 'joystick'; applyControlSettingsUI(); saveSettings();
+        };
+
+        const onOpacityChange = () => {
+            settings.controlsOpacity = Number(slOp.value);
+            applyControlSettingsUI();
+            saveSettings();
+        };
+        slOp.addEventListener('input', onOpacityChange);
+        slOp.addEventListener('change', onOpacityChange);
+
+        const onScaleChange = () => {
+            settings.controlsScale = Number(slScale.value);
+            applyControlSettingsUI();
+            saveSettings();
+        };
+        slScale.addEventListener('input', onScaleChange);
+        slScale.addEventListener('change', onScaleChange);
+
+        document.getElementById('btn-toggle-vib').onclick = e => {
+            settings.vibrationOn = !settings.vibrationOn;
+            syncToggle(e.target, settings.vibrationOn);
+            vibrate(20); saveSettings();
+        };
+
+        document.getElementById('btn-settings-close').onclick = closeSettings;
+
+        // HUD кнопки
+        const goMenu = async () => {
+            vibrate(16);
+            if (gameMode === 'online') await leaveCurrentRoom(true);
+            showScreen('screen-main');
+        };
+        document.getElementById('btn-hud-menu').onclick = goMenu;
+        document.getElementById('ov-btn-menu').onclick = goMenu;
+        document.getElementById('btn-hud-settings').onclick = () => openSettings(true);
+        document.getElementById('btn-hud-reset').onclick = () => {
+            vibrate(18);
+            if (gameMode === 'online' && mpState.isHost && mpState.currentRoomId) {
+                updateRoomHostProps({ resetTick: Date.now() });
+            } else if (gameMode === 'online') {
+                showToast('Перезапускает уровень только хозяин комнаты');
+            } else {
+                loadLevel(currentLevelIdx, numPlayers);
+            }
+        };
+
+        document.getElementById('btn-main-fs').onclick = toggleFullscreen;
+        document.getElementById('btn-hud-fs').onclick = toggleFullscreen;
+        document.getElementById('btn-portrait-continue').onclick = () => {
+            portraitDismissed = true;
+            document.getElementById('portrait-warning').classList.add('hidden');
+            if (!isFullscreenActive()) toggleFullscreen();
+        };
+    }
+
+    // Клавиатура
+    window.addEventListener('keydown', e => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
+        if (gameMode === 'single' && !isPaused && !e.repeat) {
+            if (e.code === 'Tab' || e.code === 'KeyE' || e.code === 'KeyQ') switchNextCat();
+            if (e.code.startsWith('Digit')) {
+                const n = Number(e.code.replace('Digit', '')) - 1;
+                if (n >= 0 && n < numPlayers && !cats[n].inDoor) { activeCatIdx = n; buildCatSelectorBar(); }
+            }
+        }
+        if (e.code === 'KeyR' && !e.repeat && gameMode !== 'menu' && !isPaused) {
+            if (gameMode === 'online') {
+                if (mpState.isHost && mpState.currentRoomId) updateRoomHostProps({ resetTick: Date.now() });
+            } else {
+                loadLevel(currentLevelIdx, numPlayers);
+            }
+        }
+        input.keys[e.code] = true;
+    });
+    window.addEventListener('keyup', e => { input.keys[e.code] = false; });
+
+    let portraitDismissed = false;
+    function resizeCanvas() {
+        const frame = document.getElementById('canvas-frame');
+        const rect = frame.getBoundingClientRect();
+        const w = Math.max(320, rect.width || window.innerWidth || 1280);
+        const h = Math.max(180, rect.height || window.innerHeight || 720);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(canvas.width / WORLD_W, 0, 0, canvas.height / WORLD_H, 0, 0);
+
+        const warn = document.getElementById('portrait-warning');
+        if (window.innerHeight > window.innerWidth && !portraitDismissed) warn.classList.remove('hidden');
+        else warn.classList.add('hidden');
+    }
+
+    let lastTs = 0;
+    function loop(ts) {
+        const dt = Math.min((ts - lastTs) / 1000, 0.05);
+        lastTs = ts;
+        animTime += dt;
+        accumulator += dt;
+        while (accumulator >= FIXED_DT) {
+            if (gameMode === 'menu') updateMenuBackground();
+            else stepGame();
+            accumulator -= FIXED_DT;
+        }
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    function bootGame() {
+        loadSavedSettings();
+        initMenuBackground();
+        initUI();
+        initTouchControls();
+        resizeCanvas();
+        draw();
+        lastTs = performance.now();
+        requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bootGame);
+    } else {
+        bootGame();
+    }
+})();
+</script>
+
+<!-- ========================================================================= -->
+<!-- МОДУЛЬ FIREBASE REALTIME DATABASE (не блокирует запуск игры)              -->
+<!--                                                                           -->
+<!-- Структура базы (всё лёгкое, позиции не попадают в список комнат):         -->
+<!--   rooms/{rid}              мета комнаты (название, тип, хозяин, уровень)  -->
+<!--   players/{rid}/{uid}      кто в комнате (имя, joinedAt) — редкие записи  -->
+<!--   pos/{rid}/{uid}          позиция котика, ~15 раз/с, только при движении -->
+<!--   level/{rid}              состояние уровня от хозяина (ящики, лифты...)  -->
+<!--   roomCodes/{rid}          код закрытой комнаты (читать нельзя, только    -->
+<!--                            правила); joinAttempts — проверка кода сервером -->
+<!-- Правила базы: файл database.rules.json                                    -->
+<!-- ========================================================================= -->
+<script type="module">
+    (async function initFirebaseRealtimeDB() {
+        const CFG = window.PICO_FIREBASE_CONFIG || window.__FIREBASE_RTDB_CONFIG__ || null;
+        const badge = document.getElementById('multi-backend-badge');
+        const setBadge = (text, kind) => {
+            if (!badge) return;
+            badge.textContent = text;
+            const palette = {
+                ok:   'bg-[#81B29A]/25 border-[#81B29A]',
+                warn: 'bg-[#F2CC8F]/40 border-[#F2CC8F]',
+                bad:  'bg-[#E07A5F]/25 border-[#E07A5F]'
+            };
+            badge.className = 'text-[11px] font-black px-2.5 py-0.5 rounded-lg border text-[#3D405B] ' + (palette[kind] || palette.warn);
+        };
+        const isPlaceholder = (v) => !v || /^(PASTE|YOUR|ВСТАВЬ)/i.test(String(v));
+
+        if (!CFG || isPlaceholder(CFG.apiKey) || isPlaceholder(CFG.databaseURL)) {
+            setBadge('🟡 Только вкладки (Firebase не настроен)', 'warn');
+            return;
+        }
+        const MP = window.PicoMP;
+        if (!MP) return;
+
+        try {
+            setBadge('⏳ Подключение к Firebase…', 'warn');
+            const V = '11.6.1';
+            const [{ initializeApp }, { getAuth, signInAnonymously }, DB] = await Promise.all([
+                import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`),
+                import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`),
+                import(`https://www.gstatic.com/firebasejs/${V}/firebase-database.js`)
+            ]);
+            const { getDatabase, ref, set, get, update, remove, onValue, onChildAdded, onChildChanged, onChildRemoved, onDisconnect } = DB;
+
+            const app = initializeApp(CFG, 'pico-cats');
+            const auth = getAuth(app);
+
+            // Анонимный вход: у каждого игрока свой uid, правила базы опираются на него
+            let user = auth.currentUser;
+            if (!user) {
+                try {
+                    user = (await signInAnonymously(auth)).user;
+                } catch (e) {
+                    setBadge('🔴 Включите Anonymous в Authentication', 'bad');
+                    console.warn('Anonymous auth error:', e);
+                    return;
+                }
+            }
+            const cid = user.uid;
+            MP.state.clientId = cid;
+
+            const db = getDatabase(app);
+            const roomRef = (rid) => ref(db, `rooms/${rid}`);
+            const playerRef = (rid) => ref(db, `players/${rid}/${cid}`);
+            const posRef = (rid) => ref(db, `pos/${rid}/${cid}`);
+            const attemptRef = (rid) => ref(db, `joinAttempts/${rid}/${cid}`);
+
+            // Серверное время (часы телефона могут врать)
+            let offset = 0;
+            onValue(ref(db, '.info/serverTimeOffset'), (s) => { offset = Number(s.val()) || 0; });
+            const now = () => Date.now() + offset;
+
+            const withTimeout = (p, ms) => Promise.race([
+                p,
+                new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'TIMEOUT' })), ms || 9000))
+            ]);
+            const explain = (e) => {
+                const c = e && e.code ? String(e.code) : '';
+                if (c.includes('PERMISSION_DENIED') || /permission/i.test((e && e.message) || '')) return 'Нет доступа: проверьте правила базы Firebase';
+                if (c === 'TIMEOUT') return 'Нет соединения с сервером';
+                return 'Не удалось выполнить действие';
+            };
+
+            let roomsRaw = {};
+            let playersRaw = {};
+            let cur = null; // текущая комната: { rid, code, joinedAt, joined, seen, unsubs, dcs, ... }
+            const cleaning = new Set();
+
+            const newCur = (rid, code) => {
+                const existing = playersRaw[rid] && playersRaw[rid][cid];
+                return {
+                    rid, code: code || '', joined: false, seen: false, takeover: false, reasserting: false,
+                    joinedAt: existing && typeof existing.joinedAt === 'number' ? existing.joinedAt : now(),
+                    unsubs: [], dcs: []
+                };
+            };
+
+            // ----- сборка комнаты в формат, который понимает игра ----------------
+            function composeRoom(rid) {
+                const meta = roomsRaw[rid];
+                if (!meta || typeof meta !== 'object') return null;
+                const list = Object.entries(playersRaw[rid] || {})
+                    .filter(([, p]) => p && typeof p === 'object')
+                    .sort((a, b) => ((a[1].joinedAt || 0) - (b[1].joinedAt || 0)) || (a[0] < b[0] ? -1 : 1));
+                const players = {};
+                // Цвет котика = место в очереди входа; одинаковый порядок у всех клиентов
+                list.forEach(([uid, p], i) => {
+                    players[uid] = { id: uid, name: String(p.name || 'Котик').slice(0, 14), colorIndex: i % 8 };
+                });
+                const code = meta.isPrivate ? (cur && cur.rid === rid ? cur.code : '') : (meta.code || '');
+                return {
+                    id: rid, name: String(meta.name || 'Комната').slice(0, 24), isPrivate: Boolean(meta.isPrivate),
+                    maxPlayers: Math.min(8, Math.max(1, Number(meta.maxPlayers) || 4)),
+                    hostId: meta.hostId, levelIdx: Number(meta.levelIdx) || 0,
+                    status: meta.status === 'playing' ? 'playing' : 'lobby',
+                    resetTick: Number(meta.resetTick) || 0, createdAt: Number(meta.createdAt) || 0,
+                    code, live: true, players
+                };
+            }
+
+            function recompute() {
+                const next = {};
+                for (const rid of Object.keys(roomsRaw)) {
+                    const r = composeRoom(rid);
+                    if (r) next[rid] = r;
+                }
+                MP.state.roomsMap = next;
+                MP.renderRoomsList();
+                cleanupOrphans();
+                if (cur) syncCurrentRoom();
+            }
+
+            // ----- текущая комната ------------------------------------------------
+            function cancelDisconnects() {
+                if (!cur) return;
+                cur.dcs.forEach((d) => { try { d.cancel().catch(() => {}); } catch (e) {} });
+                cur.dcs = [];
+            }
+            function unsubscribeStreams() {
+                if (!cur) return;
+                cur.unsubs.forEach((u) => { try { u(); } catch (e) {} });
+                cur.unsubs = [];
+            }
+            function closeCurrent() {
+                if (!cur) return;
+                unsubscribeStreams();
+                cancelDisconnects();
+                cur = null;
+                MP.leaveCurrentRoom(false);
+            }
+
+            // Если связь оборвётся — сервер сам уберёт нас из комнаты
+            async function registerDisconnect(rid) {
+                cancelDisconnects();
+                const ops = [onDisconnect(playerRef(rid)), onDisconnect(posRef(rid)), onDisconnect(attemptRef(rid))];
+                await Promise.all(ops.map((o) => o.remove()));
+                if (cur && cur.rid === rid) cur.dcs = ops;
+            }
+
+            function subscribeStreams(rid) {
+                unsubscribeStreams();
+                const base = ref(db, `pos/${rid}`);
+                const onPos = (snap) => { if (snap.key !== cid) MP.onRemotePos(snap.key, snap.val()); };
+                cur.unsubs = [
+                    onChildAdded(base, onPos),
+                    onChildChanged(base, onPos),
+                    onChildRemoved(base, (snap) => MP.onRemotePosRemoved(snap.key)),
+                    onValue(ref(db, `level/${rid}`), (snap) => MP.onLevelState(snap.val()))
+                ];
+            }
+
+            async function wipeRoom(rid) {
+                await Promise.allSettled([
+                    remove(roomRef(rid)),
+                    remove(ref(db, `roomCodes/${rid}`)),
+                    remove(ref(db, `level/${rid}`)),
+                    remove(ref(db, `pos/${rid}`))
+                ]);
+            }
+
+            // Комнаты без игроков (например, все закрыли вкладки) чистит любой клиент
+            function cleanupOrphans() {
+                const t = now();
+                for (const [rid, meta] of Object.entries(roomsRaw)) {
+                    const has = playersRaw[rid] && Object.keys(playersRaw[rid]).length > 0;
+                    if (has || cleaning.has(rid) || (cur && cur.rid === rid)) continue;
+                    if (t - (Number(meta && meta.createdAt) || 0) < 20000) continue;
+                    cleaning.add(rid);
+                    wipeRoom(rid).finally(() => setTimeout(() => cleaning.delete(rid), 15000));
+                }
+            }
+
+            async function reassertPresence() {
+                if (!cur || !cur.joined || cur.reasserting) return;
+                const c = cur;
+                c.reasserting = true;
+                try {
+                    if (!roomsRaw[c.rid]) throw new Error('gone');
+                    await registerDisconnect(c.rid);
+                    await withTimeout(set(playerRef(c.rid), { name: MP.getPlayerName(), joinedAt: c.joinedAt }));
+                } catch (e) {
+                    if (cur === c) { closeCurrent(); MP.onRoomClosed(); }
+                } finally {
+                    c.reasserting = false;
+                }
+            }
+
+            function syncCurrentRoom() {
+                const room = MP.state.roomsMap[cur.rid];
+                if (!room) {
+                    if (cur.seen) { closeCurrent(); MP.onRoomClosed(); }
+                    return;
+                }
+                cur.seen = true;
+                if (!cur.joined) return;
+
+                if (!room.players[cid]) { reassertPresence(); return; } // сервер успел нас убрать (долгий обрыв)
+
+                // Лишний игрок (две заявки на последнее место) — выходим
+                if (room.players[cid].colorIndex >= room.maxPlayers) {
+                    const rid = cur.rid;
+                    MP.leaveCurrentRoom(false);
+                    MP.state.remote.leaveRoom(rid).then(() => { MP.onRoomClosed(true); MP.showToast('Комната заполнена!'); });
+                    return;
+                }
+
+                // Хост пропал без выхода: самый ранний из оставшихся забирает роль
+                if (!room.players[room.hostId] && !cur.takeover) {
+                    const first = Object.values(room.players).sort((a, b) => a.colorIndex - b.colorIndex)[0];
+                    if (first && first.id === cid) {
+                        cur.takeover = true;
+                        update(roomRef(cur.rid), { hostId: cid }).catch(() => {}).finally(() => { if (cur) cur.takeover = false; });
+                    }
+                }
+                MP.handleRoomSnapshot(room);
+            }
+
+            // ----- API для игры ---------------------------------------------------
+            MP.state.remote = {
+                async refresh() { recompute(); },
+
+                async createRoom(room) {
+                    const rid = room.id;
+                    cur = newCur(rid, room.isPrivate ? room.code : '');
+                    try {
+                        const meta = {
+                            name: String(room.name).slice(0, 24), isPrivate: Boolean(room.isPrivate),
+                            maxPlayers: Math.min(8, Math.max(1, Number(room.maxPlayers) || 4)),
+                            hostId: cid, levelIdx: 0, status: 'lobby', resetTick: now(), createdAt: now()
+                        };
+                        if (!room.isPrivate) meta.code = String(room.code);
+                        await withTimeout(set(roomRef(rid), meta));
+                        if (room.isPrivate) await withTimeout(set(ref(db, `roomCodes/${rid}`), String(room.code)));
+                        await registerDisconnect(rid);
+                        await withTimeout(set(playerRef(rid), { name: MP.getPlayerName(), joinedAt: cur.joinedAt }));
+                        cur.joined = true;
+                    } catch (e) {
+                        console.warn('createRoom failed:', e);
+                        MP.showToast(explain(e));
+                        const failed = cur;
+                        cur = null;
+                        if (failed) { failed.dcs.forEach((d) => { try { d.cancel().catch(() => {}); } catch (x) {} }); }
+                        wipeRoom(rid);
+                        return false;
+                    }
+                    MP.state.currentRoomId = rid;
+                    subscribeStreams(rid);
+                    return true;
+                },
+
+                async joinRoom(rid, code, quiet) {
+                    const room = MP.state.roomsMap[rid];
+                    if (!room) { if (!quiet) MP.showToast('Комната уже закрыта'); return false; }
+                    cur = newCur(rid, code);
+                    try {
+                        // Закрытая комната: код сверяет сервер (joinAttempts), сам код нигде не читается
+                        if (room.isPrivate && room.hostId !== cid) {
+                            try {
+                                await withTimeout(set(attemptRef(rid), String(code || '')));
+                            } catch (e) {
+                                cur = null;
+                                if (!quiet) MP.showToast(e && e.code === 'TIMEOUT' ? explain(e) : 'Неверный код доступа!');
+                                return false;
+                            }
+                        }
+                        if (!room.players[cid] && Object.keys(room.players).length >= room.maxPlayers) {
+                            remove(attemptRef(rid)).catch(() => {});
+                            cur = null;
+                            MP.showToast('Комната заполнена!');
+                            return false;
+                        }
+                        await registerDisconnect(rid);
+                        await withTimeout(set(playerRef(rid), { name: MP.getPlayerName(), joinedAt: cur.joinedAt }));
+                        cur.joined = true;
+                    } catch (e) {
+                        console.warn('joinRoom failed:', e);
+                        if (!quiet) MP.showToast(explain(e));
+                        cancelDisconnects();
+                        cur = null;
+                        return false;
+                    }
+                    MP.state.currentRoomId = rid;
+                    subscribeStreams(rid);
+                    syncCurrentRoom();
+                    return true;
+                },
+
+                // Быстрый вход по 4 цифрам: открытые — по коду комнаты; закрытые — сервер сам сверяет код
+                async joinByCode(code) {
+                    const rooms = Object.values(MP.state.roomsMap).filter((r) => MP.isRoomActive(r));
+                    const open = rooms.find((r) => !r.isPrivate && String(r.code) === code);
+                    if (open) { await this.joinRoom(open.id, ''); return; }
+                    for (const r of rooms.filter((x) => x.isPrivate).slice(0, 15)) {
+                        if (await this.joinRoom(r.id, code, true)) return;
+                    }
+                    MP.showToast('Комната с кодом ' + code + ' не найдена');
+                },
+
+                heartbeat() { /* присутствие держит onDisconnect, пульс не нужен */ },
+
+                async leaveRoom(rid) {
+                    const wasHost = Boolean(roomsRaw[rid] && roomsRaw[rid].hostId === cid);
+                    unsubscribeStreams();
+                    cancelDisconnects();
+                    cur = null;
+                    try {
+                        await remove(playerRef(rid));
+                        remove(posRef(rid)).catch(() => {});
+                        remove(attemptRef(rid)).catch(() => {});
+                        const snap = await get(ref(db, `players/${rid}`));
+                        if (!snap.exists()) {
+                            await wipeRoom(rid);
+                        } else if (wasHost) {
+                            const next = Object.entries(snap.val())
+                                .sort((a, b) => ((a[1].joinedAt || 0) - (b[1].joinedAt || 0)) || (a[0] < b[0] ? -1 : 1))[0];
+                            if (next) await update(roomRef(rid), { hostId: next[0] });
+                        }
+                    } catch (e) { console.warn('leaveRoom:', e); }
+                },
+
+                updateRoom(rid, patch) {
+                    const p = {};
+                    ['status', 'levelIdx', 'resetTick'].forEach((k) => { if (typeof patch[k] !== 'undefined') p[k] = patch[k]; });
+                    if (Object.keys(p).length) update(roomRef(rid), p).catch((e) => console.warn('updateRoom:', e));
+                },
+
+                syncTick(rid, p, lvl) {
+                    if (p) {
+                        set(posRef(rid), { x: p.x, y: p.y, f: p.facing, d: p.inDoor ? 1 : 0, m: p.mx | 0, k: p.k || 0 }).catch(() => {});
+                    }
+                    if (lvl) set(ref(db, `level/${rid}`), lvl).catch(() => {});
+                }
+            };
+
+            // ----- подписки на списки (лёгкие: без позиций) -------------------------
+            const onListError = (e) => {
+                console.warn('Realtime DB read error:', e);
+                setBadge('🔴 Нет доступа к базе: опубликуйте правила', 'bad');
+            };
+            onValue(ref(db, 'rooms'), (snap) => { roomsRaw = snap.val() || {}; recompute(); }, onListError);
+            onValue(ref(db, 'players'), (snap) => { playersRaw = snap.val() || {}; recompute(); }, onListError);
+
+            onValue(ref(db, '.info/connected'), (s) => {
+                const on = s.val() === true;
+                setBadge(on ? '🟢 Онлайн (Firebase)' : '🟠 Нет соединения…', on ? 'ok' : 'warn');
+                if (on && cur && cur.joined) reassertPresence(); // вернулись после обрыва
+            });
+
+            await MP.state.remote.refresh();
+        } catch (err) {
+            console.warn('Firebase не запущен, остаётся режим вкладок:', err);
+            setBadge('🔴 Firebase: ошибка подключения', 'bad');
+            if (MP && MP.state) MP.state.remote = null;
+        }
+    })();
+</script>
+</body>
+</html>

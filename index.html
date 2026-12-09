@@ -756,8 +756,8 @@
         };
 
         switch (idx) {
-            case 0: { // 1. Башня
-                const ledgeH = N === 1 ? 95 : (N === 2 ? 132 : 164);
+            case 0: { // 1. Башня (первый кот забирается по голове напарника и нажимает зелёную кнопку моста-ступеньки)
+                const ledgeH = N === 1 ? 95 : 152;
                 const ledgeY = floorY - ledgeH;
                 return {
                     name: 'Башня',
@@ -767,8 +767,14 @@
                         { x: 0, y: floorY, w: 1280, h: groundH },
                         { x: 760, y: ledgeY, w: 520, h: ledgeH }
                     ],
-                    buttons: [], bridges: [], lifts: [], gates: [], crates: [], trampolines: [],
-                    key: { x: 890, y: ledgeY - 46 },
+                    buttons: N >= 2 ? [
+                        { id: 'b_tower', x: 805, y: ledgeY - 12, w: 54, h: 12, color: COLORS.btnGreen, latch: true, target: 'br_tower' }
+                    ] : [],
+                    bridges: N >= 2 ? [
+                        { id: 'br_tower', x: 645, y: floorY - 76, w: 115, h: 22, active: false }
+                    ] : [],
+                    lifts: [], gates: [], crates: [], trampolines: [],
+                    key: { x: 920, y: ledgeY - 46 },
                     door: { x: 1140, y: ledgeY - 76, w: 56, h: 76 }
                 };
             }
@@ -935,6 +941,7 @@
     let levelData = null;
     let levelCompleted = false;
     let ropeFreezeTimer = 0;
+    let ropeRespawnIgnoreUntil = 0;
 
     let cats = [];
     let menuCats = [];
@@ -1101,7 +1108,8 @@
             cat.coyote = 0;
             cat.jumpBuf = 0;
         });
-        ropeFreezeTimer = 28;
+        ropeFreezeTimer = 25;
+        ropeRespawnIgnoreUntil = performance.now() + 600;
         if (gameMode === 'online') {
             mpState.lastTickKey = '';
             sendOnlineTick(true);
@@ -1116,6 +1124,7 @@
         particles = [];
         activeCatIdx = 0;
         ropeFreezeTimer = 0;
+        ropeRespawnIgnoreUntil = 0;
 
         levelData = buildLevel(idx, numPlayers);
         if (onlinePlayers && onlinePlayers.length > 0) {
@@ -1197,7 +1206,7 @@
 
         // Во время ожидания на экране финиша уровня в онлайне продолжаем слать пульс inDoor: true
         if (levelCompleted) {
-            if (gameMode === 'online' && animTime - mpState.lastOnlineSend > 0.35) {
+            if (gameMode === 'online' && animTime - mpState.lastOnlineSend > 0.3) {
                 mpState.lastOnlineSend = animTime;
                 sendOnlineTick(false);
             }
@@ -1491,7 +1500,7 @@
 
         // Проверка падения в пропасть
         if (levelData.rope) {
-            const anyFell = cats.some(c => !c.inDoor && c.y > FLOOR_Y + 65);
+            const anyFell = cats.some(c => !c.inDoor && c.y > FLOOR_Y + 70);
             if (anyFell) {
                 triggerTeamRespawn();
                 forceSyncNow = true;
@@ -1553,7 +1562,7 @@
             if (changed) { updateHUD(); buildCatSelectorBar(); }
         }
 
-        // Отправляем пакет в онлайн ДО проверки завершения уровня, чтобы хост получил d: 1
+        // Отправляем пакет в онлайн ДО проверки завершения уровня, чтобы второй игрок получил d: 1
         if (gameMode === 'online' && (forceSyncNow || animTime - mpState.lastOnlineSend > 0.065)) {
             mpState.lastOnlineSend = animTime;
             sendOnlineTick(forceSyncNow);
@@ -2264,16 +2273,21 @@
         if (gameMode !== 'online') return;
         let doorChanged = false;
         let remoteRespawned = false;
+        const nowMs = performance.now();
 
         playerList.forEach((p, idx) => {
             if (!p || p.id === mpState.clientId) return;
-            const c = cats.find(cat => cat.uid === p.id) || cats[idx];
+            const fallbackIdx = mpState.playerIds.indexOf(p.id);
+            const c = cats.find(cat => cat.uid === p.id) || (fallbackIdx >= 0 ? cats[fallbackIdx] : cats[idx]);
             if (!c) return;
             const rp = mpState.remotePos[p.id] || p;
             if (typeof rp.x !== 'number' || typeof rp.y !== 'number' || isNaN(rp.x) || isNaN(rp.y)) return;
             if (rp.k !== undefined && (rp.k || 0) !== (mpState.lastResetTick || 0)) return;
 
-            // Если удалённый игрок телепортировался вверх на респавн — мгновенно перемещаем и не тянем старой интерполяцией
+            // Игнорируем устаревшие пакеты падения сразу после командного респавна на 7-м уровне
+            if (nowMs < ropeRespawnIgnoreUntil && rp.y > FLOOR_Y + 40) return;
+
+            // Если удалённый игрок телепортировался вверх на респавн — мгновенно перемещаем без затяжной интерполяции
             if (rp.y - c.ty < -110) {
                 c.x = rp.x;
                 c.y = rp.y;
@@ -2288,7 +2302,14 @@
             c.ty = rp.y;
             c.facing = rp.facing === -1 ? -1 : 1;
             c.remoteMX = rp.mx || 0;
-            if (rp.inDoor && !c.inDoor) { c.inDoor = true; doorChanged = true; }
+            if (rp.inDoor) {
+                if (!c.inDoor) { c.inDoor = true; doorChanged = true; }
+                if (doorObj && !doorObj.unlocked) {
+                    doorObj.unlocked = true;
+                    if (keyObj) keyObj.used = true;
+                    doorChanged = true;
+                }
+            }
         });
 
         if (remoteRespawned && levelData && levelData.rope) {
@@ -2297,6 +2318,17 @@
         if (doorChanged) {
             updateHUD();
             checkOnlineCompletion();
+        }
+    }
+
+    function onRemotePos(uid, v) {
+        if (!v || typeof v !== 'object' || uid === mpState.clientId) return;
+        mpState.remotePos[uid] = {
+            x: Number(v.x), y: Number(v.y), facing: v.f === -1 ? -1 : 1,
+            inDoor: v.d === 1 || v.d === true, mx: Number(v.m) || 0, k: Number(v.k) || 0
+        };
+        if (gameMode === 'online') {
+            applyRemotePositions([{ id: uid }]);
         }
     }
 
